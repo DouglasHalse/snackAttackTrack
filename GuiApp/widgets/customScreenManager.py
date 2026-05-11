@@ -13,6 +13,7 @@ from kivy.uix.screenmanager import (
 from RFIDReader import RFIDReader
 from logger import get_logger
 from widgets.GridLayoutScreen import GridLayoutScreen
+from widgets.popups.noPaymentMethodPopup import NoPaymentMethodPopup
 from widgets.settingsManager import SettingName, SettingsManager
 
 # pylint: disable=too-many-instance-attributes
@@ -104,6 +105,8 @@ class CustomScreenManager(ScreenManager):
         self.log_out_timer = None
         self._logout_deadline = 0
         self._idle_display_event = None
+        self.no_payment_method_popup = None
+        self._login_payment_prompt_pending = False
         self.settingsManager.register_on_setting_change_callback(
             SettingName.DEBUG_AUTO_LOGOUT_TIMER,
             self._on_debug_timer_setting_changed,
@@ -191,6 +194,7 @@ class CustomScreenManager(ScreenManager):
             patron.lastName,
             patron.patronId,
         )
+        self._login_payment_prompt_pending = True
         self._reset_idle_timer()
 
     def auto_logout(self):
@@ -215,6 +219,10 @@ class CustomScreenManager(ScreenManager):
             )
         self._currentPatron = None
         self.logged_in_user = None
+        self._login_payment_prompt_pending = False
+        if self.no_payment_method_popup is not None:
+            self.no_payment_method_popup.dismiss(animation=False)
+            self.no_payment_method_popup = None
 
         # If the user was topping up from the buy screen, clear the stashed snacks
         if self.top_up_requestee == "buyScreen":
@@ -247,6 +255,32 @@ class CustomScreenManager(ScreenManager):
         )
         self.transition = SlideTransition(direction=transitionDirection)
         self.current = screenName
+
+    def consume_login_payment_prompt(self) -> bool:
+        """Return True once per login when the store's payment method is unconfigured."""
+        pending = self._login_payment_prompt_pending
+        self._login_payment_prompt_pending = False
+        return pending and not self.settingsManager.is_payment_method_ready()
+
+    def show_no_payment_method_popup(self):
+        if self.no_payment_method_popup is not None:
+            return
+        self.no_payment_method_popup = NoPaymentMethodPopup(screen_manager=self)
+        self.no_payment_method_popup.bind(
+            on_dismiss=self._clear_no_payment_method_popup
+        )
+        self.no_payment_method_popup.open()
+
+    def _clear_no_payment_method_popup(self, *_args):
+        self.no_payment_method_popup = None
+
+    def start_top_up(self) -> bool:
+        """Enter the top-up flow, or explain why it is unavailable."""
+        if not self.settingsManager.is_payment_method_ready():
+            self.show_no_payment_method_popup()
+            return False
+        self.transitionToScreen("topUpAmountScreen")
+        return True
 
     def transition_back_from_top_up(self):
         if self.top_up_requestee:
