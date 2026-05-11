@@ -15,6 +15,7 @@ class SettingName(Enum):
     AUTO_LOGOUT_ON_IDLE_TIME = "auto_logout_on_idle_time"
     AUTO_LOGOUT_AFTER_PURCHASE = "auto_logout_after_purchase"
     PURCHASE_FEE = "purchase_fee"
+    PAYMENT_METHOD = "payment_method"
     PAYMENT_SWISH_NUMBER = "payment_swish_number"
     GO_TO_SPLASH_SCREEN_ON_IDLE_ENABLE = "go_to_splash_screen_on_idle_enable"
     GO_TO_SPLASH_SCREEN_ON_IDLE_TIME = "go_to_splash_screen_on_idle_time"
@@ -23,6 +24,21 @@ class SettingName(Enum):
     EXCITING_GAMBLING = "exciting_gambling"
     LOG_LEVEL = "log_level"
     DEBUG_AUTO_LOGOUT_TIMER = "debug_auto_logout_timer"
+
+
+class PaymentMethodType(Enum):
+    """Supported payment method options."""
+
+    SWISH = "swish"
+
+    def display_name(self) -> str:
+        """Return a human-readable name for this payment method."""
+        return self.value.replace("_", " ").title()
+
+    @classmethod
+    def _missing_(cls, value):
+        # EnumSettingRow constructs members from stored values; unknown ones fall back.
+        return cls.SWISH
 
 
 def get_presentable_setting_name(settingName: SettingName):
@@ -205,3 +221,15 @@ class SettingsManager:
     def _notify_setting_change(self, settingName: SettingName, value):
         if settingName.value in self.callbacks:
             self.callbacks[settingName.value](value)
+
+    def is_payment_method_ready(self) -> bool:
+        """Check whether the currently selected payment method is fully configured."""
+        method = PaymentMethodType(
+            self.get_setting_value(settingName=SettingName.PAYMENT_METHOD)
+        )
+        if method == PaymentMethodType.SWISH:
+            number = self.get_setting_value(
+                settingName=SettingName.PAYMENT_SWISH_NUMBER
+            )
+            return isinstance(number, str) and bool(number.strip())
+        return False

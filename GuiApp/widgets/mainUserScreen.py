@@ -33,7 +33,7 @@ class MainUserScreen(GridLayoutScreen):
         self.manager.transitionToScreen("buyScreen")
 
     def onTopUpButtonPressed(self, _):
-        self.manager.transitionToScreen("topUpAmountScreen")
+        self.manager.start_top_up()
 
     def onProfileButtonPressed(self, _):
         self.manager.transitionToScreen("profileScreen")
@@ -54,3 +54,5 @@ class MainUserScreen(GridLayoutScreen):
             settingName=SettingName.ENABLE_GAMBLING
         )
         self.ids.gambleOption.disabled = not gamble_enabled
+        if self.manager.consume_login_payment_prompt():
+            self.manager.show_no_payment_method_popup()

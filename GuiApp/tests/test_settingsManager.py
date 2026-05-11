@@ -3,7 +3,11 @@ from enum import Enum
 
 import pytest
 
-from GuiApp.widgets.settingsManager import SettingName, SettingsManager
+from GuiApp.widgets.settingsManager import (
+    PaymentMethodType,
+    SettingName,
+    SettingsManager,
+)
 
 # Fixtures are counted as redefine-outer-name
 # pylint: disable=redefined-outer-name
@@ -86,6 +90,26 @@ def test_load_settings(settings_file):
 
     settings_manager = SettingsManager(settings_file)
     assert settings_manager.get_setting_value(SettingName.SPILL_FACTOR) == 1.0
+
+
+def test_stored_swish_number_is_kept_on_load(settings_file):
+    settings = {
+        SettingName.PAYMENT_SWISH_NUMBER.value: {
+            "value": "0700000000",
+            "default_value": "",
+            "datatype": "string",
+            "min_value": 0,
+            "max_value": 0,
+        }
+    }
+    with open(settings_file, "w", encoding="utf-8") as file:
+        json.dump(settings, file)
+
+    settings_manager = SettingsManager(settings_file)
+    assert (
+        settings_manager.get_setting_value(SettingName.PAYMENT_SWISH_NUMBER)
+        == "0700000000"
+    )
 
 
 def test_save_settings(settings_manager, settings_file):
@@ -328,3 +352,58 @@ def test_set_setting_value_self_heals_legacy_non_numeric_entry(settings_file):
         "default_value": True,
         "datatype": "bool",
     }
+
+
+class TestPaymentMethodType:
+    def test_swish_display_name(self):
+        assert PaymentMethodType.SWISH.display_name() == "Swish"
+
+    def test_known_value(self):
+        assert PaymentMethodType("swish") == PaymentMethodType.SWISH
+
+    def test_unknown_value_falls_back_to_swish(self):
+        assert PaymentMethodType("klarna") == PaymentMethodType.SWISH
+
+    def test_empty_value_falls_back_to_swish(self):
+        assert PaymentMethodType("") == PaymentMethodType.SWISH
+
+
+# --- SettingsManager.is_payment_method_ready tests ---
+
+
+@pytest.fixture
+def settings_manager_with_payment_methods(settings_manager):
+    settings_manager.add_string_setting(SettingName.PAYMENT_METHOD, "swish")
+    settings_manager.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "")
+    return settings_manager
+
+
+class TestIsPaymentMethodReady:
+    def test_swish_with_number(self, settings_manager_with_payment_methods):
+        sm = settings_manager_with_payment_methods
+        sm.set_setting_value(SettingName.PAYMENT_SWISH_NUMBER, "1234567890")
+        assert sm.is_payment_method_ready() is True
+
+    def test_swish_without_number(self, settings_manager_with_payment_methods):
+        sm = settings_manager_with_payment_methods
+        sm.set_setting_value(SettingName.PAYMENT_SWISH_NUMBER, "")
+        assert sm.is_payment_method_ready() is False
+
+    def test_swish_with_whitespace_number(self, settings_manager_with_payment_methods):
+        sm = settings_manager_with_payment_methods
+        sm.set_setting_value(SettingName.PAYMENT_SWISH_NUMBER, "   ")
+        assert sm.is_payment_method_ready() is False
+
+    def test_unknown_method_falls_back_to_swish(self, settings_manager):
+        settings_manager.add_string_setting(SettingName.PAYMENT_METHOD, "unknown")
+        settings_manager.add_string_setting(
+            SettingName.PAYMENT_SWISH_NUMBER, "1234567890"
+        )
+        assert settings_manager.is_payment_method_ready() is True
+
+    def test_unset_method_falls_back_to_swish(self, settings_manager):
+        settings_manager.add_string_setting(SettingName.PAYMENT_METHOD, "")
+        settings_manager.add_string_setting(
+            SettingName.PAYMENT_SWISH_NUMBER, "1234567890"
+        )
+        assert settings_manager.is_payment_method_ready() is True

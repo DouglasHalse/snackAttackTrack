@@ -54,7 +54,7 @@ from widgets.linkCardScreen import LinkCardScreen
 from widgets.loginScreen import LoginScreen
 from widgets.mainUserScreen import MainUserScreen
 from widgets.ProfileScreen import ProfileScreen
-from widgets.settingsManager import SettingName, SettingsManager
+from widgets.settingsManager import PaymentMethodType, SettingName, SettingsManager
 from widgets.splashScreen import SplashScreenWidget
 from widgets.logScreen import LogScreen
 from widgets.StoreStatisticsScreen import StoreStatisticsScreen
@@ -128,7 +128,10 @@ class snackAttackTrackApp(App):
         sm.add_bool_setting(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, True)
         sm.add_float_setting(SettingName.AUTO_LOGOUT_ON_IDLE_TIME, 120.0, 20.0, 600.0)
         sm.add_bool_setting(SettingName.AUTO_LOGOUT_AFTER_PURCHASE, False)
-        sm.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "0723071057")
+        sm.add_enum_setting(
+            SettingName.PAYMENT_METHOD, PaymentMethodType.SWISH, PaymentMethodType
+        )
+        sm.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "")
         sm.add_bool_setting(SettingName.GO_TO_SPLASH_SCREEN_ON_IDLE_ENABLE, True)
         sm.add_float_setting(
             SettingName.GO_TO_SPLASH_SCREEN_ON_IDLE_TIME, 10.0, 5.0, 600.0

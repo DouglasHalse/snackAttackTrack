@@ -200,6 +200,8 @@
         width: self.parent.height * 4
 
 <StringSettingRow>:
+    hint_text: "Enter number"
+    input_filter: "int"
     rows: 1
     size_hint: (1, None)
     height: self.width / 12
@@ -236,8 +238,8 @@
         font_size: self.height / 1.5
         halign: "center"
         valign: "middle"
-        hint_text: "Enter amount"
-        input_filter: "float"
+        hint_text: root.hint_text
+        input_filter: root.input_filter
         size_hint_x: None
         width: self.parent.height * 4
 

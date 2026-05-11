@@ -29,6 +29,7 @@ import pytest
 import pytest_asyncio
 
 from app_types import Credits
+from GuiApp.widgets.settingsManager import SettingName
 from tests.SchemaBuilder import SchemaBuilder
 from tests.helpers import wait_for
 
@@ -156,6 +157,8 @@ def _reset_manager_state(sm):
     sm._currentPatron = None
     sm.logged_in_user = None
     sm.top_up_requestee = None
+    sm.no_payment_method_popup = None
+    sm._login_payment_prompt_pending = False
     sm._stop_debug_display()
     if sm.log_out_timer is not None:
         sm.log_out_timer.cancel()
@@ -349,6 +352,11 @@ async def app_with_only_users(app_with_nothing):
     app_with_nothing.screenManager.database.addCredits(
         userId=app_with_nothing.screenManager.database.getPatronIdByCardId("555555555"),
         amount=Credits("11.00"),
+    )
+
+    # Set a default Swish number so top-up tests work
+    app_with_nothing.screenManager.settingsManager.set_setting_value(
+        settingName=SettingName.PAYMENT_SWISH_NUMBER, value="1234567890"
     )
 
     return app_with_nothing

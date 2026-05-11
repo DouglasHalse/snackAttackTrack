@@ -11,6 +11,7 @@ from widgets.GridLayoutScreen import GridLayoutScreen
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
 from widgets.settingsManager import (
+    PaymentMethodType,
     SettingName,
     SettingsManager,
     get_presentable_setting_name,
@@ -157,8 +158,8 @@ class StringSettingRow(GridLayout):
             TextInputPopup(
                 originalTextInputWidget=self.ids["textInput"],
                 headerText="Edit " + get_presentable_setting_name(self.settingName),
-                hintText="Setting value",
-                inputFilter="float",
+                hintText=self.hint_text,
+                inputFilter=self.input_filter,
             ).open()
 
 
@@ -222,16 +223,39 @@ class EditSystemSettingsScreen(GridLayoutScreen):
     # pylint: disable=too-many-locals,too-many-statements
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        self._payment_detail_row = None
+        self._return_screen = "adminScreen"
+        self._scroll_to_payment_on_enter = False
         Clock.schedule_once(lambda dt: self.init_settings())
         self.ids.header.bind(on_back_button_pressed=self.on_back_button_pressed)
 
     def on_back_button_pressed(self, *args):
-        self.manager.transitionToScreen("adminScreen", transitionDirection="right")
+        self.manager.transitionToScreen(
+            self._return_screen, transitionDirection="right"
+        )
+
+    def open_for_payment_setup(self, return_screen: str):
+        """Scroll to the payment detail row on entry and return to return_screen."""
+        self._return_screen = return_screen
+        self._scroll_to_payment_on_enter = True
+
+    def on_enter(self, *args):
+        if self._scroll_to_payment_on_enter:
+            self._scroll_to_payment_on_enter = False
+            self.scroll_to_payment_detail_setting()
+        return super().on_enter(*args)
+
+    def scroll_to_payment_detail_setting(self):
+        """Scroll the settings view to the payment detail row (e.g. Swish number)."""
+        if self._payment_detail_row:
+            self.ids.settingsScrollView.scroll_to(self._payment_detail_row)
 
     def on_leave(self, *args):
         # Reset scroll view after leave
         self.ids.settingsScrollView.effect_y.reset(0)
         self.ids.settingsScrollView.scroll_y = 1.0
+        self._return_screen = "adminScreen"
+        self._scroll_to_payment_on_enter = False
         return super().on_leave(*args)
 
     def init_settings(self):
@@ -298,13 +322,20 @@ class EditSystemSettingsScreen(GridLayoutScreen):
             settingName=SettingName.PURCHASE_FEE,
             settingManager=self.manager.settingsManager,
         )
-        paymentSwishNumber = StringSettingRow(
+        paymentMethodRow = EnumSettingRow(
+            settingName=SettingName.PAYMENT_METHOD,
+            settingManager=self.manager.settingsManager,
+            enum_type=PaymentMethodType,
+        )
+        paymentSwishNumberRow = StringSettingRow(
             settingName=SettingName.PAYMENT_SWISH_NUMBER,
             settingManager=self.manager.settingsManager,
         )
+        self._payment_detail_row = paymentSwishNumberRow
 
         financialSection.ids["sectionContent"].add_widget(purchaseFee)
-        financialSection.ids["sectionContent"].add_widget(paymentSwishNumber)
+        financialSection.ids["sectionContent"].add_widget(paymentMethodRow)
+        financialSection.ids["sectionContent"].add_widget(paymentSwishNumberRow)
 
         buyScreenSection = SettingsSection(sectionName="Buy screen")
 

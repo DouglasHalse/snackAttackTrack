@@ -22,7 +22,8 @@ class InsufficientFundsPopup(ModalView):
 
     def on_top_up(self):
         self.dismiss()
-        self.screen_manager.transitionToScreen("topUpAmountScreen")
+        if not self.screen_manager.start_top_up():
+            return
         if self.credits_needed:
             self.credits_needed = max(self.credits_needed, Credits("1.00"))
             self.screen_manager.get_screen("topUpAmountScreen").set_amount_to_add(
