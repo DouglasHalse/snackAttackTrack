@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 
 from app_types import Credits
 from logger import get_logger
@@ -90,6 +91,12 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         selected_snacks = self.get_selected_snacks()
         self.ids.wheel_widget.set_snacks(selected_snacks)
 
+    def get_value_gain_text(self, snack, average_cost):
+        # Divide as Decimal so the ratio is not rounded to two decimals before
+        # being shown as a percentage
+        value_gain = Decimal(snack.pricePerItem) / Decimal(average_cost) * 100
+        return f"{value_gain:.2f}%"
+
     def update_win_table_value_gains(self):
         selected_snacks_ids = self.ids.win_table.getSelectedEntries()
         unselected_snack_ids = self.ids.win_table.getUnselectedEntries()
@@ -107,34 +114,32 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         if not selected_snacks_ids:
             return
 
-        average_cost_of_selected_snacks = sum(
-            self.manager.database.getSnack(snackId=snackId).pricePerItem
-            for snackId in selected_snacks_ids
-        ) / len(selected_snacks_ids)
+        selected_snacks = [
+            self.manager.database.getSnack(snackId=selected_snack_id)
+            for selected_snack_id in selected_snacks_ids
+        ]
+        average_cost_of_selected_snacks = self.caluclate_cost_to_spin(selected_snacks)
 
-        for selected_snack_id in selected_snacks_ids:
-            snack = self.manager.database.getSnack(snackId=selected_snack_id)
-            value_gain = (snack.pricePerItem) / average_cost_of_selected_snacks * 100
+        for snack in selected_snacks:
             self.ids.win_table.updateEntry(
-                entryIdentifier=selected_snack_id,
+                entryIdentifier=snack.snackId,
                 newEntryContents=[
                     snack.snackName,
-                    f"{value_gain:.2f}%",
+                    self.get_value_gain_text(snack, average_cost_of_selected_snacks),
                 ],
             )
 
     def set_win_table_snacks(self, snacks):
         self.ids.win_table.clearEntries()
-        average_cost = sum(s.pricePerItem for s in snacks) / len(snacks)
         for snack in snacks:
-            value_gain = (snack.pricePerItem) / average_cost * 100
             self.ids.win_table.addEntry(
                 entryContents=[
                     snack.snackName,
-                    f"{value_gain:.2f}%",
+                    "N/A",
                 ],
                 entryIdentifier=snack.snackId,
             )
+        self.update_win_table_value_gains()
 
     def item_clicked(self, snackId: int):
         # Prevent changing selection while spinning
@@ -184,6 +189,10 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         for snack_id in self.ids.win_table.getEntries():
             if snack_id in unselected_snack_ids:
                 self.ids.win_table.toggleSelected(snack_id, selected=False)
+
+        # The rebuilt table shows values for every snack, so the value gains have
+        # to be recalculated once the selection is restored
+        self.update_win_table_value_gains()
 
         # Disable spin button if less than 2 snacks are selected
         self.ids.spin_button.disabled = len(self.get_selected_snacks()) < 2
