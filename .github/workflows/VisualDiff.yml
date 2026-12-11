@@ -16,7 +16,7 @@ on:
 jobs:
     GetPreMergeImages:
         name: Get images from target branch
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
 
         steps:
           - name: Checkout code
@@ -47,7 +47,7 @@ jobs:
 
     GetPostMergeImages:
         name: Get images from proposed change
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
 
         steps:
           - name: Checkout code
@@ -78,7 +78,7 @@ jobs:
 
     CompareImages:
         name: Compare images
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         needs: [GetPostMergeImages, GetPreMergeImages]
         steps:
           - name: Checkout scripts
