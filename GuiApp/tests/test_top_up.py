@@ -1,8 +1,9 @@
-import asyncio
-
+# pylint: disable=protected-access
 import pytest
 
 from app_types import Credits
+from tests.helpers import wait_for
+
 from GuiApp.widgets.settingsManager import SettingName
 
 
@@ -23,8 +24,6 @@ async def test_return_from_top_up_with_back_button(app_with_only_users):
     app_with_only_users.screenManager.current_screen.ids.topUpOption.dispatch(
         "on_release"
     )
-
-    await asyncio.sleep(0.5)
 
     assert app_with_only_users.screenManager.current == "topUpAmountScreen"
 
@@ -53,8 +52,6 @@ async def test_return_from_top_up_with_cancel_button(app_with_only_users):
         "on_release"
     )
 
-    await asyncio.sleep(0.5)
-
     assert app_with_only_users.screenManager.current == "topUpAmountScreen"
 
     app_with_only_users.screenManager.current_screen.ids.cancelButton.dispatch(
@@ -81,8 +78,6 @@ async def test_no_amount_selected(app_with_only_users):
     app_with_only_users.screenManager.current_screen.ids.topUpOption.dispatch(
         "on_release"
     )
-
-    await asyncio.sleep(0.5)
 
     assert app_with_only_users.screenManager.current == "topUpAmountScreen"
 
@@ -113,57 +108,30 @@ async def test_less_than_one_amount_selected(app_with_only_users):
 
     assert app_with_only_users.screenManager.current == "topUpAmountScreen"
 
-    app_with_only_users.screenManager.current_screen.ids.creditsToAdd.focus = True
+    screen = app_with_only_users.screenManager.current_screen
+    screen.ids.creditsToAdd.focus = True
 
-    assert (
-        app_with_only_users.screenManager.current_screen.credit_input_popup is not None
+    popup = screen.credit_input_popup
+
+    assert popup is not None
+
+    await wait_for(
+        lambda: bool(popup.ids.textInput.ids.input._lines),
+        message="virtual keyboard input was not initialised",
     )
 
-    await asyncio.sleep(1.5)
+    for key in ("0", ".", "9", "9"):
+        popup.ids.virtualKeyboard.dispatch("on_key_up", key, *[])
 
-    app_with_only_users.screenManager.current_screen.credit_input_popup.ids.virtualKeyboard.dispatch(
-        "on_key_up", "0", *[]
-    )
+    assert popup.ids.textInput.getText() == "0.99"
 
-    app_with_only_users.screenManager.current_screen.credit_input_popup.ids.virtualKeyboard.dispatch(
-        "on_key_up", ".", *[]
-    )
+    popup.ids.virtualKeyboard.dispatch("on_key_up", "enter", *[])
 
-    app_with_only_users.screenManager.current_screen.credit_input_popup.ids.virtualKeyboard.dispatch(
-        "on_key_up", "9", *[]
-    )
+    assert screen.ids.creditsToAdd.text == "0.99"
 
-    app_with_only_users.screenManager.current_screen.credit_input_popup.ids.virtualKeyboard.dispatch(
-        "on_key_up", "9", *[]
-    )
+    assert screen.ids.creditsAfterwards.text == "0.99"
 
-    await asyncio.sleep(0.5)
-
-    assert (
-        app_with_only_users.screenManager.current_screen.credit_input_popup.ids.textInput.getText()
-        == "0.99"
-    )
-
-    app_with_only_users.screenManager.current_screen.credit_input_popup.ids.virtualKeyboard.dispatch(
-        "on_key_up", "enter", *[]
-    )
-
-    await asyncio.sleep(0.5)
-
-    assert (
-        app_with_only_users.screenManager.current_screen.ids.creditsToAdd.text == "0.99"
-    )
-
-    assert (
-        app_with_only_users.screenManager.current_screen.ids.creditsAfterwards.text
-        == "0.99"
-    )
-
-    app_with_only_users.screenManager.current_screen.ids.continueButton.dispatch(
-        "on_release"
-    )
-
-    await asyncio.sleep(0.5)
+    screen.ids.continueButton.dispatch("on_release")
 
     # Does not proceed to payment screen
     assert app_with_only_users.screenManager.current == "topUpAmountScreen"
@@ -345,7 +313,9 @@ async def test_auto_logout_while_entering_amount(app_with_only_users):
 
     app_with_only_users.screenManager.current_screen.ids.creditsToAdd.focus = True
 
-    await asyncio.sleep(21)
+    timer = app_with_only_users.screenManager.log_out_timer
+    assert timer is not None
+    timer.callback(0)
 
     assert app_with_only_users.screenManager.current == "splashScreen"
 
@@ -372,8 +342,6 @@ async def test_return_from_top_up_amount_with_back_button_with_buy_screen_as_ref
 
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "buyScreen"
 
     snacks = app.screenManager.database.getAllSnacks()
@@ -385,8 +353,6 @@ async def test_return_from_top_up_amount_with_back_button_with_buy_screen_as_ref
     app.screenManager.current_screen.ids.inventoryTable.onEntryPressed(snack.snackId)
 
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
-
-    await asyncio.sleep(0.5)
 
     app.screenManager.current_screen.insufficient_funds_popup.ids.topUpButton.dispatch(
         "on_release"
@@ -414,8 +380,6 @@ async def test_return_from_top_up_amount_with_cancel_button_with_buy_screen_as_r
 
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "buyScreen"
 
     snacks = app.screenManager.database.getAllSnacks()
@@ -427,8 +391,6 @@ async def test_return_from_top_up_amount_with_cancel_button_with_buy_screen_as_r
     app.screenManager.current_screen.ids.inventoryTable.onEntryPressed(snack.snackId)
 
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
-
-    await asyncio.sleep(0.5)
 
     app.screenManager.current_screen.insufficient_funds_popup.ids.topUpButton.dispatch(
         "on_release"
@@ -462,8 +424,6 @@ async def test_top_up_with_buy_screen_as_referee(
 
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "buyScreen"
 
     snacks = app.screenManager.database.getAllSnacks()
@@ -493,8 +453,6 @@ async def test_top_up_with_buy_screen_as_referee(
         )
 
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
-
-    await asyncio.sleep(0.5)
 
     app.screenManager.current_screen.insufficient_funds_popup.ids.topUpButton.dispatch(
         "on_release"
@@ -562,13 +520,9 @@ async def test_return_from_top_up_amount_with_back_button_with_wheel_of_snacks_s
 
     app.screenManager.current_screen.ids.gambleOption.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "wheelOfSnacksScreen"
 
     app.screenManager.current_screen.ids.spin_button.dispatch("on_release")
-
-    await asyncio.sleep(0.5)
 
     app.screenManager.current_screen.insufficient_funds_popup.ids.topUpButton.dispatch(
         "on_release"
@@ -596,13 +550,9 @@ async def test_return_from_top_up_amount_with_cancel_button_with_wheel_of_snacks
 
     app.screenManager.current_screen.ids.gambleOption.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "wheelOfSnacksScreen"
 
     app.screenManager.current_screen.ids.spin_button.dispatch("on_release")
-
-    await asyncio.sleep(0.5)
 
     app.screenManager.current_screen.insufficient_funds_popup.ids.topUpButton.dispatch(
         "on_release"
@@ -630,8 +580,6 @@ async def test_top_up_with_wheel_of_snacks_screen_as_referee(
 
     app.screenManager.current_screen.ids.gambleOption.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "wheelOfSnacksScreen"
 
     snacks_in_inventory = app.screenManager.database.getAllSnacks()
@@ -643,8 +591,6 @@ async def test_top_up_with_wheel_of_snacks_screen_as_referee(
     assert missing_credits > 0  # Ensure some credits are missing
 
     app.screenManager.current_screen.ids.spin_button.dispatch("on_release")
-
-    await asyncio.sleep(0.5)
 
     app.screenManager.current_screen.insufficient_funds_popup.ids.topUpButton.dispatch(
         "on_release"
@@ -680,48 +626,42 @@ async def test_virtual_keyboard_does_not_double_characters(app_with_only_users):
     app_with_only_users.screenManager.current_screen.ids.topUpOption.dispatch(
         "on_release"
     )
-    await asyncio.sleep(0.5)
+
     assert app_with_only_users.screenManager.current == "topUpAmountScreen"
 
     # Focus the creditsToAdd field → opens the virtual keyboard popup
-    app_with_only_users.screenManager.current_screen.ids.creditsToAdd.focus = True
-    assert (
-        app_with_only_users.screenManager.current_screen.credit_input_popup is not None
-    )
-    await asyncio.sleep(1.5)
+    screen = app_with_only_users.screenManager.current_screen
+    screen.ids.creditsToAdd.focus = True
+    popup = screen.credit_input_popup
+    assert popup is not None
 
-    popup = app_with_only_users.screenManager.current_screen.credit_input_popup
+    await wait_for(
+        lambda: bool(popup.ids.textInput.ids.input._lines),
+        message="virtual keyboard input was not initialised",
+    )
+
     vkb = popup.ids.virtualKeyboard
 
     # Press "5" once — should insert exactly one "5"
     vkb.dispatch("on_key_up", "5", *[])
-    await asyncio.sleep(0.1)
     assert (
         popup.ids.textInput.getText() == "5"
     ), f"Expected '5' after one press, got '{popup.ids.textInput.getText()}'"
 
     # Press "0" once — should append, giving "50"
     vkb.dispatch("on_key_up", "0", *[])
-    await asyncio.sleep(0.1)
     assert (
         popup.ids.textInput.getText() == "50"
     ), f"Expected '50' after two presses, got '{popup.ids.textInput.getText()}'"
 
     # Press "." then "0" "0" — should give "50.00"
     vkb.dispatch("on_key_up", ".", *[])
-    await asyncio.sleep(0.1)
     vkb.dispatch("on_key_up", "0", *[])
-    await asyncio.sleep(0.1)
     vkb.dispatch("on_key_up", "0", *[])
-    await asyncio.sleep(0.1)
     assert (
         popup.ids.textInput.getText() == "50.00"
     ), f"Expected '50.00', got '{popup.ids.textInput.getText()}'"
 
     # Dismiss the popup and verify the amount is transferred correctly
     vkb.dispatch("on_key_up", "enter", *[])
-    await asyncio.sleep(0.5)
-    assert (
-        app_with_only_users.screenManager.current_screen.ids.creditsToAdd.text
-        == "50.00"
-    )
+    assert screen.ids.creditsToAdd.text == "50.00"

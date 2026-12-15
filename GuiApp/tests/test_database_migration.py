@@ -2,7 +2,6 @@ import glob
 import os
 import shutil
 import sqlite3
-import time
 
 import pytest
 
@@ -85,50 +84,30 @@ class TransactionItemData:
 
 
 @pytest.fixture
-def new_database_connector():
-    _remove_if_exists("test_new_database.db")
-    database_connector = DatabaseConnector("test_new_database.db")
+def new_database_connector(tmp_path):
+    database_connector = DatabaseConnector(str(tmp_path / "test_new_database.db"))
     yield database_connector
     database_connector.close()
-    _remove_if_exists("test_new_database.db")
-
-
-def _remove_if_exists(path, retries=3, delay=0.2):
-    """Try to remove a file, retrying on PermissionError (Windows SQLite)."""
-    for attempt in range(retries):
-        try:
-            if os.path.exists(path):
-                os.remove(path)
-            return
-        except OSError:
-            if attempt < retries - 1:
-                time.sleep(delay)
 
 
 @pytest.fixture
-def version_1_database():
+def version_1_database(tmp_path):
+    source = os.path.join(os.path.dirname(__file__), "database_test_version_1.db")
     assert os.path.exists(
-        "GuiApp/tests/database_test_version_1.db"
+        source
     ), "Could not find the test database file 'database_test_version_1.db'"
 
     # create working copy of the version 1 database for testing
-    if os.path.exists("GuiApp/tests/test_version_1_database.db"):
-        os.remove("GuiApp/tests/test_version_1_database.db")
-    shutil.copy(
-        "GuiApp/tests/database_test_version_1.db",
-        "GuiApp/tests/test_version_1_database.db",
-    )
+    db_path = str(tmp_path / "test_version_1_database.db")
+    shutil.copy(source, db_path)
 
-    conn = sqlite3.connect("GuiApp/tests/test_version_1_database.db")
+    conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
 
     yield conn, cursor
 
     cursor.close()
     conn.close()
-
-    if os.path.exists("GuiApp/tests/test_version_1_database.db"):
-        os.remove("GuiApp/tests/test_version_1_database.db")
 
 
 def test_get_stored_database_version_new_database(new_database_connector):
@@ -149,7 +128,8 @@ def test_needs_migration_version_1_database(version_1_database):
     assert DatabaseMigrator.needs_migration(cursor) is True
 
 
-def test_migrate_database_version_1_database(version_1_database):
+def test_migrate_database_version_1_database(version_1_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     _, cursor = version_1_database
 
     # Before migration, the database should be at version 1
@@ -651,10 +631,9 @@ def _get_column_default(cursor, table, column):
 
 
 @pytest.fixture
-def version_2_database():
+def version_2_database(tmp_path):
     """Create a temporary v2 (buggy) database for testing migration_3."""
-    db_path = "test_version_2_database.db"
-    _remove_if_exists(db_path)
+    db_path = str(tmp_path / "test_version_2_database.db")
     SchemaBuilder.build(db_path, "v2")
 
     conn = sqlite3.connect(db_path)
@@ -663,14 +642,12 @@ def version_2_database():
 
     cursor.close()
     conn.close()
-    _remove_if_exists(db_path)
 
 
 @pytest.fixture
-def version_3_database():
+def version_3_database(tmp_path):
     """Create a temporary v3 (correct) database for testing migration_3 no-op."""
-    db_path = "test_version_3_database.db"
-    _remove_if_exists(db_path)
+    db_path = str(tmp_path / "test_version_3_database.db")
     SchemaBuilder.build(db_path, "v3")
 
     conn = sqlite3.connect(db_path)
@@ -679,7 +656,6 @@ def version_3_database():
 
     cursor.close()
     conn.close()
-    _remove_if_exists(db_path)
 
 
 def test_schema_builder_v2_state(version_2_database):
@@ -783,7 +759,8 @@ def test_migration_3_rollback_on_failure(version_2_database):
     assert _get_column_default(cursor, "Patrons", "TotalCredits") is None
 
     # Lock the database via a second connection to force a failure
-    conn2 = sqlite3.connect("test_version_2_database.db")
+    db_path = conn.execute("PRAGMA database_list").fetchone()[2]
+    conn2 = sqlite3.connect(db_path)
     cursor2 = conn2.cursor()
     cursor2.execute("BEGIN")
     cursor2.execute(
@@ -807,11 +784,12 @@ def test_migration_3_rollback_on_failure(version_2_database):
     assert _get_column_default(cursor, "Patrons", "TotalCredits") is None
 
 
-def test_full_v1_to_v3_migration(version_1_database):
+def test_full_v1_to_v3_migration(version_1_database, monkeypatch, tmp_path):
     """
     Full migration path v1→v2→v3 using the existing v1 database fixture.
     Verifies data integrity through all migrations.
     """
+    monkeypatch.chdir(tmp_path)
     conn, cursor = version_1_database
 
     # Verify starting at v1

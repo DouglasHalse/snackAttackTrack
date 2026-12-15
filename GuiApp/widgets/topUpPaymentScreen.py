@@ -1,3 +1,5 @@
+import os
+import tempfile
 from datetime import datetime
 
 from app_types import UserData, Credits
@@ -32,12 +34,12 @@ class TopUpPaymentScreen(GridLayoutScreen):
         swishNumber = self.manager.settingsManager.get_setting_value(
             settingName=SettingName.PAYMENT_SWISH_NUMBER
         )
-        self.createQrCode(
+        qr_path = self.createQrCode(
             amount=self.amount_to_be_payed,
             name=self.userData.firstName,
             swishNumber=swishNumber,
         )
-        self.ids["qrCodeImage"].source = "qr.png"
+        self.ids["qrCodeImage"].source = qr_path
         self.ids["qrCodeImage"].reload()
         return super().on_pre_enter(*args)
 
@@ -76,8 +78,12 @@ class TopUpPaymentScreen(GridLayoutScreen):
     def onCancel(self, *largs):
         self.manager.transition_back_from_top_up()
 
-    def createQrCode(self, amount: float, name: str, swishNumber: str):
+    def createQrCode(self, amount: float, name: str, swishNumber: str) -> str:
         qrCode = makeQRCode(
             f"https://app.swish.nu/1/p/sw/?sw={swishNumber}&amt={amount:.2f}&cur=SEK&msg=Snack%20Attack%20Top-up%20for%20{name}&src=qr"
         )
-        qrCode.save("qr.png")
+        qr_path = os.path.join(
+            tempfile.gettempdir(), f"snackattack_qr_{os.getpid()}.png"
+        )
+        qrCode.save(qr_path)
+        return qr_path

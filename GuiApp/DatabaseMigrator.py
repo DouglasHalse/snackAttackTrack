@@ -68,7 +68,14 @@ class DatabaseMigrator:
 
     @staticmethod
     def create_backup(connection: sqlite3.Connection):
-        backup_path = f"database_backup_{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.db"
+        db_file = connection.execute("PRAGMA database_list").fetchone()[2]
+        backup_dir = (
+            os.path.dirname(os.path.abspath(db_file)) if db_file else os.getcwd()
+        )
+        backup_path = os.path.join(
+            backup_dir,
+            f"database_backup_{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.db",
+        )
         try:
             if os.path.exists(backup_path):
                 os.remove(backup_path)

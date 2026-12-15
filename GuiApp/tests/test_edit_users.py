@@ -1,4 +1,3 @@
-import asyncio
 import pytest
 
 from app_types import Credits
@@ -11,12 +10,10 @@ async def test_navigate_to_edit_users_screen(app_with_only_users):
 
     # Navigate to admin screen
     app.screenManager.current = "adminScreen"
-    await asyncio.sleep(0.1)
 
     # Click edit users option
     admin_screen = app.screenManager.current_screen
     admin_screen.ids.editUsersOption.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     assert app.screenManager.current == "editUsersScreen"
 
@@ -28,7 +25,6 @@ async def test_edit_users_screen_displays_users(app_with_only_users):
 
     # Navigate to edit users screen
     app.screenManager.current = "editUsersScreen"
-    await asyncio.sleep(0.2)
 
     # Verify we're on edit users screen
     assert app.screenManager.current == "editUsersScreen"
@@ -45,12 +41,10 @@ async def test_edit_users_back_navigation(app_with_only_users):
 
     # Navigate to edit users screen
     app.screenManager.current = "editUsersScreen"
-    await asyncio.sleep(0.1)
 
     # Click back button
     edit_users_screen = app.screenManager.current_screen
     edit_users_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     # Should navigate back to admin screen
     assert app.screenManager.current == "adminScreen"
@@ -68,12 +62,10 @@ async def test_select_user_to_edit(app_with_only_users):
 
     # Navigate to edit users screen
     app.screenManager.current = "editUsersScreen"
-    await asyncio.sleep(0.2)
 
     # Click on a user entry
     edit_users_screen = app.screenManager.current_screen
     edit_users_screen.onUserEntryPressed(user.patronId)
-    await asyncio.sleep(0.1)
 
     # Should navigate to edit user screen
     assert app.screenManager.current == "editUserScreen"
@@ -97,7 +89,6 @@ async def test_edit_user_screen_displays_user_data(app_with_only_users):
     # Set the user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Verify user data is displayed
     edit_screen = app.screenManager.current_screen
@@ -118,12 +109,10 @@ async def test_edit_user_back_navigation(app_with_only_users):
     # Set the user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.1)
 
     # Click back button
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     # Should navigate back to edit users screen
     assert app.screenManager.current == "editUsersScreen"
@@ -143,16 +132,13 @@ async def test_edit_user_cancel(app_with_only_users):
     # Set the user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Change the first name
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.firstNameInput.setText("ChangedName")
-    await asyncio.sleep(0.1)
 
     # Click cancel
     edit_screen.onCancel()
-    await asyncio.sleep(0.1)
 
     # Should navigate back without saving
     assert app.screenManager.current == "editUsersScreen"
@@ -179,16 +165,13 @@ async def test_edit_user_change_first_name(app_with_only_users):
     # Set the user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Change the first name
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.firstNameInput.setText("NewFirstName")
-    await asyncio.sleep(0.1)
 
     # Confirm changes
     edit_screen.onConfirm()
-    await asyncio.sleep(0.1)
 
     # Should navigate back
     assert app.screenManager.current == "editUsersScreen"
@@ -214,16 +197,13 @@ async def test_edit_user_change_last_name(app_with_only_users):
     # Set the user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Change the last name
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.lastNameInput.setText("NewLastName")
-    await asyncio.sleep(0.1)
 
     # Confirm changes
     edit_screen.onConfirm()
-    await asyncio.sleep(0.1)
 
     # Should navigate back
     assert app.screenManager.current == "editUsersScreen"
@@ -248,16 +228,13 @@ async def test_edit_user_empty_first_name_rejected(app_with_only_users):
     # Set the user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Clear the first name
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.firstNameInput.setText("")
-    await asyncio.sleep(0.1)
 
     # Try to confirm
     edit_screen.onConfirm()
-    await asyncio.sleep(0.1)
 
     # Should stay on edit user screen (validation failed)
     assert app.screenManager.current == "editUserScreen"
@@ -282,16 +259,13 @@ async def test_edit_user_empty_last_name_rejected(app_with_only_users):
     # Set the user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Clear the last name
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.lastNameInput.setText("")
-    await asyncio.sleep(0.1)
 
     # Try to confirm
     edit_screen.onConfirm()
-    await asyncio.sleep(0.1)
 
     # Should stay on edit user screen (validation failed)
     assert app.screenManager.current == "editUserScreen"
@@ -322,16 +296,13 @@ async def test_edit_user_change_credits(app_with_only_users):
     # Set the user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Change the credits
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.creditsInput.setText("100.00")
-    await asyncio.sleep(0.1)
 
     # Confirm changes
     edit_screen.onConfirm()
-    await asyncio.sleep(0.1)
 
     # Should navigate back
     assert app.screenManager.current == "editUsersScreen"
@@ -359,16 +330,13 @@ async def test_edit_user_negative_credits_rejected(app_with_only_users):
     # Set the user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Try to set negative credits
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.creditsInput.setText("-10.00")
-    await asyncio.sleep(0.1)
 
     # Try to confirm
     edit_screen.onConfirm()
-    await asyncio.sleep(0.1)
 
     # Should stay on edit user screen (validation failed)
     assert app.screenManager.current == "editUserScreen"
@@ -397,16 +365,13 @@ async def test_edit_user_invalid_credits_rejected(app_with_only_users):
     # Set the user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Try to set invalid credits
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.creditsInput.setText("not_a_number")
-    await asyncio.sleep(0.1)
 
     # Try to confirm
     edit_screen.onConfirm()
-    await asyncio.sleep(0.1)
 
     # Should stay on edit user screen (validation failed)
     assert app.screenManager.current == "editUserScreen"
@@ -421,7 +386,6 @@ async def test_edit_users_screen_with_no_users(app):
     """Test edit users screen when there are no users"""
     # Navigate to edit users screen (no users exist)
     app.screenManager.current = "editUsersScreen"
-    await asyncio.sleep(0.2)
 
     # Verify we're on edit users screen
     assert app.screenManager.current == "editUsersScreen"
@@ -445,16 +409,13 @@ async def test_edit_user_duplicate_card_id_rejected(app_with_only_users):
     # Set user1 to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user1
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Try to set user1's card ID to user2's card ID
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.cardIdInput.setText(str(user2.employeeID))
-    await asyncio.sleep(0.1)
 
     # Try to confirm
     edit_screen.onConfirm()
-    await asyncio.sleep(0.1)
 
     # Should stay on edit user screen (validation failed)
     assert app.screenManager.current == "editUserScreen"
@@ -477,7 +438,6 @@ async def test_edit_user_set_card_on_user_with_no_card(app_with_only_users):
 
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     # Set a card ID
     edit_screen = app.screenManager.current_screen
@@ -487,7 +447,6 @@ async def test_edit_user_set_card_on_user_with_no_card(app_with_only_users):
 
     # Confirm changes
     edit_screen.onConfirm()
-    await asyncio.sleep(0.1)
 
     user_after = app.screenManager.database.getPatronData(user.patronId)
     assert user_after.employeeID == "1233332323"
@@ -506,17 +465,14 @@ async def test_edit_user_remove_user(app_with_only_users):
     # Set user to edit and navigate
     app.screenManager.get_screen("editUserScreen").user_to_edit = user
     app.screenManager.current = "editUserScreen"
-    await asyncio.sleep(0.2)
 
     users_before = app.screenManager.database.getAllPatrons()
 
     # Remove the user
     edit_screen = app.screenManager.current_screen
     edit_screen.onRemove()
-    await asyncio.sleep(0.1)
 
     edit_screen.remove_confirmation_popup.remove_button_pressed()
-    await asyncio.sleep(0.1)
 
     users_after = app.screenManager.database.getAllPatrons()
     assert len(users_after) == len(users_before) - 1
@@ -534,11 +490,9 @@ async def test_edit_user_screen_refresh(app_with_only_users):
 
     # Navigate to edit users screen
     app.screenManager.current = "editUsersScreen"
-    await asyncio.sleep(0.2)
 
     # Navigate away
     app.screenManager.current = "adminScreen"
-    await asyncio.sleep(0.1)
 
     # Add a new user
     app.screenManager.database.addPatron(
@@ -549,7 +503,6 @@ async def test_edit_user_screen_refresh(app_with_only_users):
 
     # Navigate back to edit users screen
     app.screenManager.current = "editUsersScreen"
-    await asyncio.sleep(0.2)
 
     # Verify screen loaded (data should be refreshed)
     assert app.screenManager.current == "editUsersScreen"

@@ -1,7 +1,5 @@
 # Duplicate navigation patterns across tests are intentional
 # pylint: disable=duplicate-code
-import asyncio
-
 import pytest
 
 from app_types import Credits, TransactionType
@@ -29,7 +27,6 @@ async def test_user_total_credits_spent_after_single_purchase(app):
 
     # First log in with RFID
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
@@ -41,7 +38,6 @@ async def test_user_total_credits_spent_after_single_purchase(app):
 
     # Go to buy screen
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "buyScreen"
 
@@ -56,8 +52,6 @@ async def test_user_total_credits_spent_after_single_purchase(app):
     app.screenManager.current_screen.itemClickedInInventory(snackId=snack.snackId)
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "mainUserPage"
 
     # Navigate to statistics screen
@@ -65,25 +59,21 @@ async def test_user_total_credits_spent_after_single_purchase(app):
 
     # Go to settings -> admin -> back to main -> profile -> stats
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
     # Go back to main user page
     app.screenManager.current_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
     # Go to profile screen
     app.screenManager.current_screen.ids.profileOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "profileScreen"
 
     # Open user statistics
     app.screenManager.current_screen.ids.statisticsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "userStatisticsScreen"
 
@@ -114,7 +104,6 @@ async def test_user_total_credits_spent_after_multiple_purchases(app):
 
     # First log in with RFID
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
@@ -126,7 +115,6 @@ async def test_user_total_credits_spent_after_multiple_purchases(app):
 
     # Go to buy screen
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "buyScreen"
 
@@ -143,13 +131,10 @@ async def test_user_total_credits_spent_after_multiple_purchases(app):
     app.screenManager.current_screen.itemClickedInInventory(snackId=snack1.snackId)
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "mainUserPage"
 
     # Go to buy screen again for second purchase
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "buyScreen"
 
@@ -157,28 +142,22 @@ async def test_user_total_credits_spent_after_multiple_purchases(app):
     app.screenManager.current_screen.itemClickedInInventory(snackId=snack2.snackId)
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "mainUserPage"
 
     # Navigate to statistics screen
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
     app.screenManager.current_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
     app.screenManager.current_screen.ids.profileOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "profileScreen"
 
     app.screenManager.current_screen.ids.statisticsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "userStatisticsScreen"
 
@@ -207,7 +186,6 @@ async def test_user_favorite_snack_is_most_purchased(app):
 
     # First log in with RFID
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
@@ -219,7 +197,6 @@ async def test_user_favorite_snack_is_most_purchased(app):
 
     # Go to buy screen
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "buyScreen"
 
@@ -235,13 +212,11 @@ async def test_user_favorite_snack_is_most_purchased(app):
             snackId=favorite_snack.snackId
         )
         app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
-        await asyncio.sleep(0.5)
 
         assert app.screenManager.current == "mainUserPage"
 
         # Go back to buy screen for next purchase
         app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
-        await asyncio.sleep(0.5)
 
         assert app.screenManager.current == "buyScreen"
 
@@ -249,28 +224,22 @@ async def test_user_favorite_snack_is_most_purchased(app):
     app.screenManager.current_screen.itemClickedInInventory(snackId=other_snack.snackId)
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "mainUserPage"
 
     # Navigate to statistics screen
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
     app.screenManager.current_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
     app.screenManager.current_screen.ids.profileOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "profileScreen"
 
     app.screenManager.current_screen.ids.statisticsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "userStatisticsScreen"
 
@@ -292,7 +261,6 @@ async def test_user_total_snacks_purchased_counts_correctly(app):
 
     # First log in with RFID
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
@@ -304,7 +272,6 @@ async def test_user_total_snacks_purchased_counts_correctly(app):
 
     # Go to buy screen
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "buyScreen"
 
@@ -322,28 +289,22 @@ async def test_user_total_snacks_purchased_counts_correctly(app):
 
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "mainUserPage"
 
     # Navigate to statistics screen
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
     app.screenManager.current_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
     app.screenManager.current_screen.ids.profileOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "profileScreen"
 
     app.screenManager.current_screen.ids.statisticsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "userStatisticsScreen"
 
@@ -386,7 +347,6 @@ async def test_store_sold_stats_update_after_purchase(app):
 
     # First log in with RFID
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
@@ -398,7 +358,6 @@ async def test_store_sold_stats_update_after_purchase(app):
 
     # Go to buy screen
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "buyScreen"
 
@@ -411,18 +370,14 @@ async def test_store_sold_stats_update_after_purchase(app):
     app.screenManager.current_screen.itemClickedInInventory(snackId=snack.snackId)
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "mainUserPage"
 
     # Navigate to store statistics screen
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
     app.screenManager.current_screen.ids.storeStatsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "storeStatsScreen"
 
@@ -448,7 +403,6 @@ async def test_store_profit_calculation(app):
 
     # First log in with RFID
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
@@ -460,7 +414,6 @@ async def test_store_profit_calculation(app):
 
     # Go to buy screen
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "buyScreen"
 
@@ -473,18 +426,14 @@ async def test_store_profit_calculation(app):
     app.screenManager.current_screen.itemClickedInInventory(snackId=snack.snackId)
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "mainUserPage"
 
     # Navigate to store statistics screen
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
     app.screenManager.current_screen.ids.storeStatsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "storeStatsScreen"
 
@@ -512,7 +461,6 @@ async def test_store_gambling_stats(app):
 
     # First log in with RFID
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
@@ -524,13 +472,11 @@ async def test_store_gambling_stats(app):
 
     # Go to settings -> admin
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
     # Open store statistics
     app.screenManager.current_screen.ids.storeStatsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "storeStatsScreen"
 
@@ -543,7 +489,6 @@ async def test_store_lost_stats(app):
 
     # First log in with RFID
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
@@ -555,7 +500,6 @@ async def test_store_lost_stats(app):
 
     # Go to buy screen and make a purchase
     app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "buyScreen"
 
@@ -568,19 +512,15 @@ async def test_store_lost_stats(app):
     app.screenManager.current_screen.itemClickedInInventory(snackId=snack.snackId)
     app.screenManager.current_screen.ids.buyButton.dispatch("on_release")
 
-    await asyncio.sleep(0.5)
-
     assert app.screenManager.current == "mainUserPage"
 
     # Navigate to admin screen
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
     # Open store statistics
     app.screenManager.current_screen.ids.storeStatsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "storeStatsScreen"
 
@@ -603,7 +543,6 @@ async def test_user_statistics_back_button(app_on_user_statistics_screen):
 
     # Press the back button
     app.screenManager.current_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "profileScreen"
 
@@ -614,7 +553,7 @@ async def test_user_statistics_with_gamble_transactions(app):
     # Log in via RFID
     assert app.screenManager.current == "splashScreen"
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "mainUserPage"
 
     user = app.screenManager.getCurrentPatron()
@@ -623,47 +562,43 @@ async def test_user_statistics_with_gamble_transactions(app):
 
     # Top up enough credits through the UI so we can afford to spin
     app.screenManager.current_screen.ids.topUpOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "topUpAmountScreen"
 
     app.screenManager.current_screen.ids.creditsToAdd.text = "10.00"
     app.screenManager.current_screen.ids.continueButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "topUpPaymentScreen"
 
     app.screenManager.current_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     # Should be back on main user page after top-up
     assert app.screenManager.current == "mainUserPage"
 
     # Navigate to wheel of snacks via the gamble option
     app.screenManager.current_screen.ids.gambleOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "wheelOfSnacksScreen"
 
     # Select at least 2 snacks to enable the spin button
     snack_ids = [snack.snackId for snack in snacks[:2]]
     for snack_id in snack_ids:
         app.screenManager.current_screen.item_clicked(snackId=snack_id)
-    await asyncio.sleep(0.3)
 
     # Press the spin button — this performs the gamble transaction synchronously
     # (database operations happen immediately, animation runs in background)
     app.screenManager.current_screen.ids.spin_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     # Navigate to user statistics to verify the gamble is reflected
     app.screenManager.transitionToScreen("mainUserPage", transitionDirection="right")
-    await asyncio.sleep(0.5)
 
     # Navigate to profile then stats
     app.screenManager.current_screen.ids.profileOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "profileScreen"
 
     app.screenManager.current_screen.ids.statisticsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "userStatisticsScreen"
 
     # Verify the gamble transaction was recorded
@@ -683,7 +618,6 @@ async def test_store_statistics_back_button(app_on_store_statistics_screen):
 
     # Press the back button
     app.screenManager.current_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
@@ -694,7 +628,7 @@ async def test_store_statistics_with_gamble_transactions(app):
     # Log in
     assert app.screenManager.current == "splashScreen"
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "mainUserPage"
 
     snacks = app.screenManager.database.getAllSnacks()
@@ -702,44 +636,41 @@ async def test_store_statistics_with_gamble_transactions(app):
 
     # Top up enough credits through the UI so we can afford to spin
     app.screenManager.current_screen.ids.topUpOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "topUpAmountScreen"
 
     app.screenManager.current_screen.ids.creditsToAdd.text = "10.00"
     app.screenManager.current_screen.ids.continueButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "topUpPaymentScreen"
 
     app.screenManager.current_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     # Should be back on main user page after top-up
     assert app.screenManager.current == "mainUserPage"
 
     # Navigate to wheel of snacks via the gamble option
     app.screenManager.current_screen.ids.gambleOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "wheelOfSnacksScreen"
 
     # Select at least 2 snacks to enable the spin button
     snack_ids = [snack.snackId for snack in snacks[:2]]
     for snack_id in snack_ids:
         app.screenManager.current_screen.item_clicked(snackId=snack_id)
-    await asyncio.sleep(0.3)
 
     # Press the spin button
     app.screenManager.current_screen.ids.spin_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     # Navigate to store statistics
     app.screenManager.transitionToScreen("mainUserPage", transitionDirection="right")
-    await asyncio.sleep(0.5)
+
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "adminScreen"
 
     app.screenManager.current_screen.ids.storeStatsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "storeStatsScreen"
 
     # Verify the gamble transaction appears in the store stats data
@@ -762,36 +693,35 @@ async def test_store_statistics_skips_non_purchase_non_gamble(app):
     # Log in
     assert app.screenManager.current == "splashScreen"
     app.screenManager.RFIDReader.triggerFakeRead(card_id="555555555")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "mainUserPage"
 
     user = app.screenManager.getCurrentPatron()
 
     # Perform a real top-up through the UI
     app.screenManager.current_screen.ids.topUpOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "topUpAmountScreen"
 
     # Set the amount and press continue
     app.screenManager.current_screen.ids.creditsToAdd.text = "5.00"
     app.screenManager.current_screen.ids.continueButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "topUpPaymentScreen"
 
     # Confirm the payment — this creates the TOP_UP transaction via the app
     app.screenManager.current_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     # Should be back on main user page
     assert app.screenManager.current == "mainUserPage"
 
     # Navigate to store statistics to trigger on_pre_enter
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "adminScreen"
 
     app.screenManager.current_screen.ids.storeStatsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
+
     assert app.screenManager.current == "storeStatsScreen"
 
     # Verify the top-up was recorded (it exists as a non-PURCHASE, non-GAMBLE tx)

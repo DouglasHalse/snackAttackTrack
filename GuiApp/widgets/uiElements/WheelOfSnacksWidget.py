@@ -315,6 +315,7 @@ class WheelWidget(Widget):
 
 
 class WheelOfSnacksWidget(AnchorLayout):
+    SPIN_DURATION = 8
     wheel_angle = NumericProperty(0)
     pointer_angle = NumericProperty(0)
     label_pan_position_scale = NumericProperty(0)
@@ -458,7 +459,9 @@ class WheelOfSnacksWidget(AnchorLayout):
     def spin(self, exciting=False) -> SnackData:
         new_angle = self.get_random_new_angle(exciting=exciting)
 
-        anim = Animation(wheel_angle=new_angle, duration=8, t="out_quint")
+        anim = Animation(
+            wheel_angle=new_angle, duration=self.SPIN_DURATION, t="out_quint"
+        )
         anim.bind(on_complete=self.on_wheel_animation_complete)
         anim.start(self)
 
