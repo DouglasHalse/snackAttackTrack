@@ -104,6 +104,14 @@ Add the line:
 ### Debugging gui layouts
 1. Press <kbd>^ Ctrl</kbd> + <kbd>E</kbd> to start kivy inspector
 
+### Tests
+
+```shell
+python -m pytest --schema-version=v3
+```
+
+The suite runs headless: it uses a hidden Kivy window on Windows and Xvfb in CI.
+
 ### Pre-commit
 This will run `pylint` and `black` to format the code and check for any violations of the `PEP 8` Python coding standards.
 

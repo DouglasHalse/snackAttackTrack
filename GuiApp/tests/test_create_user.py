@@ -1,6 +1,6 @@
-import asyncio
-
 import pytest
+
+from tests.helpers import wait_for_screen
 
 
 @pytest.mark.asyncio
@@ -246,7 +246,7 @@ async def test_create_user_with_new_card_from_login_screen(app_with_nothing):
     assert (
         app_with_nothing.screenManager.database.getPatronIdByCardId("4444444") is None
     )
-    await asyncio.sleep(0.5)
+    await wait_for_screen(app_with_nothing.screenManager, "loginScreen")
     app_with_nothing.screenManager.RFIDReader.triggerFakeRead(card_id="4444444")
     app_with_nothing.screenManager.current_screen.create_or_link_card_popup.ids.createUserButton.dispatch(
         "on_release"

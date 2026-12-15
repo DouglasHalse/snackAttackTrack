@@ -1,24 +1,36 @@
 # -- Kivy config MUST be set before any Kivy imports --
 # Prevents the Clock from pausing when the window loses focus,
 # which would cause screen transitions to never complete and tests to fail.
-# pylint: disable=wrong-import-position,wrong-import-order,ungrouped-imports
+# pylint: disable=wrong-import-position,wrong-import-order,ungrouped-imports,import-outside-toplevel,protected-access
+import asyncio
+import contextlib
+import copy
+import logging
+import os
+import sys
+import time
+
+# Headless by default on Windows: Kivy has no mock window provider, so tests
+# create a real SDL2/OpenGL window in the hidden state. The touch/pen input
+# providers call GetActiveWindow(), which is NULL for a hidden window and
+# crashes on teardown; a hidden window also reports dpi 0, so pin metrics.
+if sys.platform == "win32":
+    os.environ.setdefault("KIVY_DPI", "96")
+
 from kivy.config import Config
 
 Config.set("kivy", "pause_on_minimize", "0")
-
-import asyncio
-import logging
-import os
-import time
+if sys.platform == "win32":
+    Config.set("graphics", "window_state", "hidden")
+    Config.set("input", "wm_touch", "")
+    Config.set("input", "wm_pen", "")
 
 import pytest
 import pytest_asyncio
-from kivy.core.window import Window
 
 from app_types import Credits
-from GuiApp.main import snackAttackTrackApp
-from GuiApp.widgets.editSnacksScreen import EditSnacksScreen
 from tests.SchemaBuilder import SchemaBuilder
+from tests.helpers import wait_for
 
 # Fixtures are counted as redefine-outer-name
 # pylint: disable=redefined-outer-name
@@ -26,13 +38,26 @@ from tests.SchemaBuilder import SchemaBuilder
 # Disable too-many-public-methods for test class
 # pylint: disable=too-many-public-methods
 
-TEST_DB = "PytestDatabase.db"
-TEST_SETTINGS = "PytestSettings.json"
-
-Window.size = (1280, 800)
-
 
 import logger as app_logger
+
+_TRANSITIONS_PATCHED = False
+
+# Popup attributes that screens keep across navigations and must clear between
+# tests now that the app instance is shared for the whole session.
+_POPUP_ATTRS = {
+    "splashScreen": ("create_or_link_card_popup",),
+    "loginScreen": ("create_or_link_card_popup",),
+    "topUpAmountScreen": ("credit_input_popup",),
+    "buyScreen": ("insufficient_funds_popup",),
+    "wheelOfSnacksScreen": ("winPopup", "insufficient_funds_popup"),
+    "editUserScreen": ("remove_confirmation_popup",),
+    "editSnackScreen": (
+        "added_snack_popup",
+        "remove_snack_confirmation_popup",
+        "remove_snack_reason_popup",
+    ),
+}
 
 
 @pytest.fixture
@@ -67,23 +92,32 @@ def pytest_addoption(parser):
     )
 
 
-async def tear_down(event_loop):
-    """Cancel all pending asyncio tasks and clean up test artifacts."""
-    try:
-        current_task = asyncio.current_task(event_loop)
-        tasks = asyncio.all_tasks(event_loop)
-        tasks = [t for t in tasks if not t.done() and t is not current_task]
+def _cancel_clock_events():
+    """Cancel pending Kivy clock callbacks and animations."""
+    from kivy.animation import Animation
+    from kivy.clock import Clock
 
-        for task in tasks:
-            task.cancel()
+    Animation.cancel_all(None)
+    for event in list(Clock.get_events()):
+        event.cancel()
 
-        if tasks:
-            await asyncio.wait(tasks, timeout=5.0)
-    except Exception:  # pylint: disable=broad-exception-caught
-        pass
 
-    for path in (TEST_DB, TEST_SETTINGS):
-        _remove_if_exists(path)
+def _close_open_popups():
+    """Dismiss any ModalView still attached to the window."""
+    from kivy.core.window import Window
+    from kivy.uix.modalview import ModalView
+
+    for child in list(Window.children):
+        if isinstance(child, ModalView):
+            child.dismiss(animation=False, force=True)
+            if child.parent is not None:
+                Window.remove_widget(child)
+
+
+def _stop_rfid_reader(app):
+    reader = getattr(app.screenManager, "RFIDReader", None)
+    if reader is not None:
+        reader.stop()
 
 
 def _remove_if_exists(path, retries=3, delay=0.2):
@@ -98,36 +132,205 @@ def _remove_if_exists(path, retries=3, delay=0.2):
                 time.sleep(delay)
 
 
+def _patch_instant_transitions():
+    """Let SlideTransition finish on the next Clock tick instead of 0.4 s."""
+    global _TRANSITIONS_PATCHED  # pylint: disable=global-statement
+    if _TRANSITIONS_PATCHED:
+        return
+    from kivy.uix.screenmanager import SlideTransition
+
+    original_init = SlideTransition.__init__
+
+    def _init(self, *args, **kwargs):
+        kwargs.setdefault("duration", 0)
+        original_init(self, *args, **kwargs)
+
+    SlideTransition.__init__ = _init
+    _TRANSITIONS_PATCHED = True
+
+
+def _reset_manager_state(sm):
+    """Clear logged-in user, timers and touch-dedup state on the manager."""
+    from widgets import customScreenManager as csm_module
+
+    sm._currentPatron = None
+    sm.logged_in_user = None
+    sm.top_up_requestee = None
+    sm._stop_debug_display()
+    if sm.log_out_timer is not None:
+        sm.log_out_timer.cancel()
+        sm.log_out_timer = None
+    sm._logout_deadline = 0
+    if getattr(sm.transition, "is_active", False):
+        sm.transition.stop()
+    csm_module._touch_dedup_state["time"] = 0.0
+    csm_module._touch_dedup_state["pos"] = (0.0, 0.0)
+
+
+def _reset_screen_state(sm):
+    """Clear screen state not rebuilt by on_pre_enter/on_leave hooks."""
+    from widgets.clickableTable import ClickableTable
+
+    screens = {screen.name: screen for screen in sm.screens}
+    for screen_name, attrs in _POPUP_ATTRS.items():
+        for attr in attrs:
+            setattr(screens[screen_name], attr, None)
+
+    wheel_screen = screens["wheelOfSnacksScreen"]
+    wheel_screen.isSpinning = False
+    wheel_screen.selected_snacks_stash = []
+
+    buy_screen = screens["buyScreen"]
+    buy_screen.snackDict = {}
+    buy_screen.snackStash = {}
+
+    top_up_payment = screens["topUpPaymentScreen"]
+    top_up_payment.userData = None
+    top_up_payment.amount_to_be_payed = None
+
+    screens["editUserScreen"].user_to_edit = None
+    screens["editSnackScreen"].snack_to_edit = None
+    screens["linkCardScreen"].card_id_to_link = None
+
+    for screen in sm.screens:
+        for widget in screen.walk():
+            if isinstance(widget, ClickableTable):
+                widget.clearEntries()
+    login_screen = screens["loginScreen"]
+    login_screen.ids["LoginScreenUserGridLayout"].clear_widgets()
+    login_screen._letter_widget_map.clear()
+    login_screen.scroll_did_occur = False
+    screens["logScreen"].ids.logRecycleView.data = []
+
+
+async def _return_to_splash(sm):
+    if sm.current != "splashScreen":
+        sm.current = "splashScreen"
+        await wait_for(
+            lambda: sm.current == "splashScreen"
+            and not getattr(sm.transition, "is_active", False),
+            message="reset did not reach splashScreen",
+        )
+    else:
+        splash = sm.get_screen("splashScreen")
+        splash.on_pre_enter()
+        splash.on_enter()
+
+
+def _rebuild_database(app, paths, schema_version):
+    with contextlib.suppress(Exception):
+        app.database.close()
+    _remove_if_exists(paths["db"])
+    if schema_version != "v3":
+        SchemaBuilder.build(paths["db"], schema_version, seed=False)
+    from database import DatabaseConnector
+
+    app.database = DatabaseConnector(paths["db"])
+    app.screenManager.database = app.database
+
+
+async def _complete_pending_transition(sm):
+    """Let an in-flight transition finish so the outgoing screen's on_leave runs.
+
+    Transitions use duration 0, so this costs at most a Clock tick. Cancelling
+    Clock events first would drop on_leave hooks that clear screen state (form
+    fields, popups) and leak it into the next test.
+    """
+    transition = getattr(sm, "transition", None)
+    if transition is None or not getattr(transition, "is_active", False):
+        return
+    await wait_for(
+        lambda: not getattr(transition, "is_active", False),
+        timeout=2.0,
+        message="pending screen transition did not complete during reset",
+    )
+
+
+async def _reset_app(app, paths, schema_version):
+    """Restore the shared app to a fresh, logged-out splash-screen state."""
+    sm = app.screenManager
+
+    await _complete_pending_transition(sm)
+    _stop_rfid_reader(app)
+    _cancel_clock_events()
+    _close_open_popups()
+    _reset_manager_state(sm)
+    _reset_screen_state(sm)
+
+    app.settingsManager.settings = copy.deepcopy(app._default_test_settings)
+    _remove_if_exists(paths["settings"])
+
+    await _return_to_splash(sm)
+    _rebuild_database(app, paths, schema_version)
+
+
 @pytest.fixture(scope="session")
 def schema_version(request):
     """Return the --schema-version option value (v1, v2, or v3)."""
     return request.config.getoption("--schema-version")
 
 
-@pytest_asyncio.fixture
-async def app_with_nothing(schema_version):
-    _remove_if_exists(TEST_DB)
-    _remove_if_exists(TEST_SETTINGS)
+@pytest.fixture(scope="session")
+def test_paths(tmp_path_factory):
+    """Per-run database and settings paths so concurrent runs cannot collide."""
+    base_dir = tmp_path_factory.mktemp("snackattack")
+    return {
+        "db": str(base_dir / "PytestDatabase.db"),
+        "settings": str(base_dir / "PytestSettings.json"),
+    }
 
-    # Build a pre-migration database if schema_version is not v3
-    # (schema only, no seed data — fixtures add their own data)
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def kivy_app(test_paths, schema_version):
+    """A single app instance whose Kivy event loop runs for the whole session."""
+    _patch_instant_transitions()
+    from kivy.clock import Clock
+    from kivy.core.window import Window
+    from GuiApp.main import snackAttackTrackApp
+    from widgets.uiElements.WheelOfSnacksWidget import WheelOfSnacksWidget
+
+    # Spins only wait for the animation to finish; the 8 s duration is pure
+    # presentation.
+    WheelOfSnacksWidget.SPIN_DURATION = 0.01
+
+    Window.size = (1280, 800)
+
+    _remove_if_exists(test_paths["db"])
+    _remove_if_exists(test_paths["settings"])
     if schema_version != "v3":
-        SchemaBuilder.build(TEST_DB, schema_version, seed=False)
+        SchemaBuilder.build(test_paths["db"], schema_version, seed=False)
 
     app = snackAttackTrackApp(
-        settings_path=TEST_SETTINGS,
-        database_path=TEST_DB,
+        settings_path=test_paths["settings"],
+        database_path=test_paths["db"],
     )
-    # start the Kivy event loop in background so tests can drive it
-    asyncio.create_task(app.async_run(), name="kivy_event_loop")
-    # wait a bit for the window and initial frames to appear
-    await asyncio.sleep(0.5)
+    kivy_task = asyncio.create_task(app.async_run(), name="kivy_event_loop")
+    await wait_for(
+        lambda: getattr(app, "_app_window", None) is not None,
+        message="Kivy app did not create its window",
+    )
+    await wait_for(lambda: Clock.frames >= 1, message="Kivy clock never ticked")
+    app._default_test_settings = copy.deepcopy(app.settingsManager.settings)
 
     try:
         yield app
     finally:
-        app.screenManager.database.close()
-        await tear_down(asyncio.get_event_loop())
+        _stop_rfid_reader(app)
+        _cancel_clock_events()
+        _close_open_popups()
+        kivy_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, asyncio.TimeoutError):
+            await asyncio.wait_for(kivy_task, timeout=5)
+        with contextlib.suppress(Exception):
+            app.database.close()
+        _remove_if_exists(test_paths["db"])
+        _remove_if_exists(test_paths["settings"])
+
+
+@pytest_asyncio.fixture
+async def app_with_nothing(kivy_app, test_paths, schema_version):
+    await _reset_app(kivy_app, test_paths, schema_version)
+    return kivy_app
 
 
 @pytest_asyncio.fixture
@@ -168,6 +371,7 @@ async def app(app_with_only_users):
 
 @pytest_asyncio.fixture
 async def app_on_add_snack_screen(app):
+    from GuiApp.widgets.editSnacksScreen import EditSnacksScreen
 
     assert app.screenManager.current == "splashScreen"
 
@@ -238,7 +442,11 @@ async def app_on_buy_screen(app):
 
     assert app.screenManager.current == "buyScreen"
 
-    await asyncio.sleep(0.5)
+    inventory = app.screenManager.current_screen.ids.inventoryTable.ids.rw
+    await wait_for(
+        lambda: bool(inventory.children and inventory.children[0].children),
+        message="buy screen inventory did not render",
+    )
 
     return app
 
@@ -256,25 +464,21 @@ async def app_on_user_statistics_screen(app):
 
     # Go to settings (admin screen)
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
     # Go back to main user page
     app.screenManager.current_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "mainUserPage"
 
     # Go to profile screen
     app.screenManager.current_screen.ids.profileOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "profileScreen"
 
     # Open user statistics
     app.screenManager.current_screen.ids.statisticsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "userStatisticsScreen"
 
@@ -294,13 +498,11 @@ async def app_on_store_statistics_screen(app):
 
     # Go to admin screen
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "adminScreen"
 
     # Open store statistics
     app.screenManager.current_screen.ids.storeStatsOption.dispatch("on_release")
-    await asyncio.sleep(0.5)
 
     assert app.screenManager.current == "storeStatsScreen"
 

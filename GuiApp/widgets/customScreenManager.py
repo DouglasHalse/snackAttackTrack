@@ -28,6 +28,7 @@ _DEDUP_MAX_DISTANCE = (
 )
 _touch_dedup_state = {"time": 0.0, "pos": (0.0, 0.0)}
 _screen_manager_ref = None
+_touch_dedup_installed = False
 _dedup_hit_count = 0
 _DEDUP_LOG_INITIAL = 5  # log each of the first N dedups to confirm it's working
 _DEDUP_LOG_INTERVAL = 100  # thereafter, log every Nth dedup as a heartbeat
@@ -39,6 +40,9 @@ def _install_touch_dedup():
     """Monkey-patch Window.on_touch_down to filter duplicate touch events
     from overlapping Kivy input providers (e.g. mtdev + hidinput on
     Raspberry Pi). Returns True for duplicates so they never reach widgets."""
+    global _touch_dedup_installed  # pylint: disable=global-statement
+    if _touch_dedup_installed:
+        return
     original = Window.on_touch_down
 
     def _dedup_on_touch_down(touch):
@@ -73,6 +77,7 @@ def _install_touch_dedup():
         return original(touch)
 
     Window.on_touch_down = _dedup_on_touch_down
+    _touch_dedup_installed = True
     logger.info(
         "Touch dedup installed (max interval=%.0fms, max distance=%.0fpx)",
         _DEDUP_MAX_INTERVAL * 1000,
@@ -94,9 +99,8 @@ class CustomScreenManager(ScreenManager):
         self.database = database
         self.RFIDReader = RFIDReader()
         global _screen_manager_ref  # pylint: disable=global-statement
-        if _screen_manager_ref is None:
-            _screen_manager_ref = self
-            _install_touch_dedup()
+        _screen_manager_ref = self
+        _install_touch_dedup()
         self.log_out_timer = None
         self._logout_deadline = 0
         self._idle_display_event = None

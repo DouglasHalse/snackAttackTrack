@@ -1,4 +1,3 @@
-import asyncio
 import pytest
 
 from app_types import Credits
@@ -11,12 +10,10 @@ async def test_navigate_to_edit_snacks_screen(app):
 
     # Navigate to admin screen
     app.screenManager.current = "adminScreen"
-    await asyncio.sleep(0.1)
 
     # Click edit snacks option
     admin_screen = app.screenManager.current_screen
     admin_screen.ids.editSnacksOption.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     assert app.screenManager.current == "editSnacksScreen"
 
@@ -27,7 +24,6 @@ async def test_edit_snacks_screen_displays_snacks(app):
 
     # Navigate to edit snacks screen
     app.screenManager.current = "editSnacksScreen"
-    await asyncio.sleep(0.2)
 
     # Verify we're on edit snacks screen
     assert app.screenManager.current == "editSnacksScreen"
@@ -47,12 +43,10 @@ async def test_edit_snacks_back_navigation(app):
 
     # Navigate to edit snacks screen
     app.screenManager.current = "editSnacksScreen"
-    await asyncio.sleep(0.1)
 
     # Click back button
     edit_screen = app.screenManager.current_screen
     edit_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     # Should navigate back to admin screen
     assert app.screenManager.current == "adminScreen"
@@ -64,7 +58,6 @@ async def test_edit_snacks_screen_with_no_snacks(app_with_only_users):
 
     # Navigate to edit snacks screen (no snacks exist)
     app_with_only_users.screenManager.current = "editSnacksScreen"
-    await asyncio.sleep(0.2)
 
     # Verify we're on edit snacks screen
     assert app_with_only_users.screenManager.current == "editSnacksScreen"
@@ -76,7 +69,6 @@ async def test_edit_snacks_screen_refresh(app):
 
     # Navigate to edit snacks screen
     app.screenManager.current = "editSnacksScreen"
-    await asyncio.sleep(0.2)
 
     old_snacks = app.screenManager.database.getAllSnacks()
 
@@ -87,14 +79,12 @@ async def test_edit_snacks_screen_refresh(app):
 
     # Navigate away
     app.screenManager.current = "adminScreen"
-    await asyncio.sleep(0.1)
 
     # Add a new snack
     app.screenManager.database.addSnack("NewSnack", 10, "test.png", Credits("15.00"))
 
     # Navigate back to edit snacks screen
     app.screenManager.current = "editSnacksScreen"
-    await asyncio.sleep(0.2)
 
     new_snacks = app.screenManager.database.getAllSnacks()
 
@@ -110,12 +100,10 @@ async def test_edit_snacks_click_add_snack_entry(app):
 
     # Navigate to edit snacks screen
     app.screenManager.current = "editSnacksScreen"
-    await asyncio.sleep(0.1)
 
     # Click add snack entry
     edit_screen = app.screenManager.current_screen
     edit_screen.onEntryPressed(identifier=EditSnacksScreen.ADD_SNACK_ENTRY_IDENTIFIER)
-    await asyncio.sleep(0.1)
 
     # Should navigate to add snack screen
     assert app.screenManager.current == "addSnackScreen"
@@ -127,7 +115,6 @@ async def test_edit_snacks_click_snack_entry(app):
 
     # Navigate to edit snacks screen
     app.screenManager.current = "editSnacksScreen"
-    await asyncio.sleep(0.1)
 
     snacks = app.screenManager.database.getAllSnacks()
     assert len(snacks) > 0
@@ -135,7 +122,6 @@ async def test_edit_snacks_click_snack_entry(app):
     # Click add snack entry
     edit_screen = app.screenManager.current_screen
     edit_screen.onEntryPressed(identifier=snacks[0].snackId)
-    await asyncio.sleep(0.1)
 
     # Should navigate to edit snack screen
     assert app.screenManager.current == "editSnackScreen"
@@ -158,12 +144,9 @@ async def test_edit_snack_back_navigation(app_on_edit_snack_screen):
     # Click back button
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.header.ids.backButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     # Should navigate back to edit snacks screen
     assert app_on_edit_snack_screen.screenManager.current == "editSnacksScreen"
-
-    await asyncio.sleep(1.1)
 
 
 @pytest.mark.asyncio
@@ -173,7 +156,6 @@ async def test_edit_snack_logout_navigation(app_on_edit_snack_screen):
     # Click back button
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.header.logout_button_pressed()
-    await asyncio.sleep(0.1)
 
     # Should navigate back to edit snacks screen
     assert app_on_edit_snack_screen.screenManager.current == "splashScreen"
@@ -186,7 +168,6 @@ async def test_edit_snack_cancel_navigation(app_on_edit_snack_screen):
     # Click back button
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.cancelButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     # Should navigate back to edit snacks screen
     assert app_on_edit_snack_screen.screenManager.current == "editSnacksScreen"
@@ -205,7 +186,6 @@ async def test_edit_snack_change_to_empty_name_rejected(app_on_edit_snack_screen
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.snackNameInput.setText("")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     snack_names_after = [
         entry.snackName
@@ -231,7 +211,6 @@ async def test_edit_snack_change_to_zero_quantity_rejected(app_on_edit_snack_scr
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.snackQuantityInput.setText("0")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     snack_quantities_after = [
         entry.quantity
@@ -259,7 +238,6 @@ async def test_edit_snack_change_to_negative_quantity_rejected(
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.snackQuantityInput.setText("-1")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     snack_quantities_after = [
         entry.quantity
@@ -285,7 +263,6 @@ async def test_edit_snack_change_to_empty_quantity_rejected(app_on_edit_snack_sc
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.snackQuantityInput.setText("")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     snack_quantities_after = [
         entry.quantity
@@ -313,7 +290,6 @@ async def test_edit_snack_change_to_empty_price_rejected(
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.snackPriceInput.setText("")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     snack_prices_after = [
         entry.pricePerItem
@@ -341,7 +317,6 @@ async def test_edit_snack_change_to_negative_price_rejected(
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.snackPriceInput.setText("-2.44")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     snack_prices_after = [
         entry.pricePerItem
@@ -369,7 +344,6 @@ async def test_edit_snack_change_name(
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.snackNameInput.setText("New Snack Name")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     snack_names_after = [
         entry.snackName
@@ -401,11 +375,9 @@ async def test_edit_snack_change_quantity_increased(
 
     edit_snack_screen.ids.snackQuantityInput.setText(str(snack_quantities_before + 5))
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     edit_snack_screen.added_snack_popup.ids.priceInput.setText("50.00")
     edit_snack_screen.added_snack_popup.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     snack_after_edit = app_on_edit_snack_screen.screenManager.database.getSnack(
         snack_id_being_edited
@@ -444,10 +416,8 @@ async def test_edit_snack_change_quantity_decreased(
 
     edit_snack_screen.ids.snackQuantityInput.setText(str(snack_quantities_before - 5))
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     edit_snack_screen.remove_snack_reason_popup.ids.stolenButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     snack_after_edit = app_on_edit_snack_screen.screenManager.database.getSnack(
         snack_id_being_edited
@@ -494,15 +464,12 @@ async def test_edit_snack_remove_snack(
     snack_to_be_removed = edit_snack_screen.snack_to_edit
 
     edit_snack_screen.ids.removeButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     edit_snack_screen.remove_snack_confirmation_popup.ids.remove_button.dispatch(
         "on_release"
     )
-    await asyncio.sleep(0.1)
 
     edit_snack_screen.remove_snack_reason_popup.ids.damagedButton.dispatch("on_release")
-    await asyncio.sleep(0.1)
 
     number_of_snacks_after = len(edit_snack_screen.manager.database.getAllSnacks())
 

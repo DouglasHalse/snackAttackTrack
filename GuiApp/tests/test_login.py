@@ -1,7 +1,8 @@
-import asyncio
 from string import ascii_uppercase
 
 import pytest
+
+from tests.helpers import wait_for, wait_for_screen, wait_frames
 
 
 @pytest.mark.asyncio
@@ -50,7 +51,7 @@ async def test_login_from_login_screen_with_card(app_with_only_users):
     assert app_with_only_users.screenManager.current == "splashScreen"
     app_with_only_users.screenManager.current_screen.onPressed()
 
-    await asyncio.sleep(0.5)
+    await wait_for_screen(app_with_only_users.screenManager, "loginScreen")
     app_with_only_users.screenManager.RFIDReader.triggerFakeRead(card_id="123456789")
 
     assert app_with_only_users.screenManager.current == "mainUserPage"
@@ -72,11 +73,15 @@ async def test_alphabet_scroll_centers_widget(app_with_only_users):
     assert app.screenManager.current == "splashScreen"
     app.screenManager.current_screen.onPressed()
     assert app.screenManager.current == "loginScreen"
-    await asyncio.sleep(0.3)
+    await wait_for_screen(app.screenManager, "loginScreen")
 
     screen = app.screenManager.current_screen
     sv = screen.ids["scrollView"]
     grid = screen.ids["LoginScreenUserGridLayout"]
+    await wait_for(
+        lambda: sv.width > 0 and grid.width > sv.width,
+        message="login user grid did not lay out",
+    )
 
     target_letter = "M"
     target_widget = screen.get_user_widget_for_letter(target_letter)
@@ -89,7 +94,11 @@ async def test_alphabet_scroll_centers_widget(app_with_only_users):
     expected = max(0, min(expected, 1))
 
     screen.on_alphabet_letter_selected(target_letter)
-    await asyncio.sleep(0.6)  # Let the deferred scroll + 300ms animation complete
+    await wait_for(
+        lambda: abs(sv.scroll_x - expected) < 0.02,
+        timeout=3.0,
+        message="letter scroll animation did not finish",
+    )
 
     actual = sv.scroll_x
     assert abs(actual - expected) < 0.02, (
@@ -105,14 +114,14 @@ async def test_alphabet_scroll_missing_letter_does_nothing(app_with_only_users):
     assert app.screenManager.current == "splashScreen"
     app.screenManager.current_screen.onPressed()
     assert app.screenManager.current == "loginScreen"
-    await asyncio.sleep(0.3)
+    await wait_for_screen(app.screenManager, "loginScreen")
 
     screen = app.screenManager.current_screen
     initial = screen.ids["scrollView"].scroll_x
 
     # "Q" has no user in app_with_only_users fixture
     screen.on_alphabet_letter_selected("Q")
-    await asyncio.sleep(0.5)
+    await wait_frames(3)
 
     assert screen.ids["scrollView"].scroll_x == initial
 
@@ -124,7 +133,7 @@ async def test_get_user_widget_for_missing_letter_returns_none(app_with_only_use
     assert app.screenManager.current == "splashScreen"
     app.screenManager.current_screen.onPressed()
     assert app.screenManager.current == "loginScreen"
-    await asyncio.sleep(0.3)
+    await wait_for_screen(app.screenManager, "loginScreen")
 
     assert app.screenManager.current_screen.get_user_widget_for_letter("Q") is None
 
@@ -136,12 +145,10 @@ async def test_back_button_goes_to_splash(app_with_only_users):
     assert app.screenManager.current == "splashScreen"
     app.screenManager.current_screen.onPressed()
     assert app.screenManager.current == "loginScreen"
-    await asyncio.sleep(0.3)
+    await wait_for_screen(app.screenManager, "loginScreen")
 
     app.screenManager.current_screen.back_button_pressed()
-    await asyncio.sleep(0.3)
-
-    assert app.screenManager.current == "splashScreen"
+    await wait_for_screen(app.screenManager, "splashScreen")
 
 
 @pytest.mark.asyncio
@@ -151,7 +158,7 @@ async def test_do_alphabet_scroll_guards_inactive_screen(app_with_only_users):
     assert app.screenManager.current == "splashScreen"
     app.screenManager.current_screen.onPressed()
     assert app.screenManager.current == "loginScreen"
-    await asyncio.sleep(0.3)
+    await wait_for_screen(app.screenManager, "loginScreen")
 
     screen = app.screenManager.current_screen
     widget = screen.get_user_widget_for_letter(
