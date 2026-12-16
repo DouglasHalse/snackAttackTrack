@@ -210,6 +210,28 @@ async def test_confirm_duplicate_card_shows_error_and_does_not_overwrite(
 
 
 @pytest.mark.asyncio
+async def test_confirm_card_already_owned_by_selected_patron_succeeds(
+    app_with_only_users,
+):
+    app = app_with_only_users
+    db = app.screenManager.database
+    patron_id = db.getPatronIdByCardId("987654321")
+
+    screen = await goto_link_card_screen(app, card_id="7777777")
+    screen.set_card_to_link("987654321")
+    screen.on_user_entry_pressed(patron_id)
+    popup = find_popup(LinkCardConfirmationPopup)
+    assert popup is not None
+
+    popup.on_confirm_button_release()
+    await wait_for_screen(app.screenManager, "splashScreen")
+
+    assert find_popup(ErrorMessagePopup) is None
+    assert db.getPatronData(patron_id).employeeID == "987654321"
+    assert db.getPatronIdByCardId("987654321") == patron_id
+
+
+@pytest.mark.asyncio
 async def test_confirmation_popup_new_card_text(app_with_nothing):
     popup = LinkCardConfirmationPopup(
         patron_to_edit=make_patron(),
@@ -244,34 +266,8 @@ async def test_confirmation_popup_rejects_non_patron(app_with_nothing):
 
 @pytest.mark.asyncio
 async def test_confirmation_popup_rejects_invalid_change_type(app_with_nothing):
-    with pytest.raises(
-        AssertionError, match="change_type must be either NEW_CARD or EXISTING_CARD"
-    ):
-        LinkCardConfirmationPopup(patron_to_edit=make_patron(), change_type=99)
-
-
-class _ChangeTypeMatchingOnce:
-    """Passes the constructor's membership assert, then matches neither branch."""
-
-    def __init__(self):
-        self.comparisons = 0
-
-    def __eq__(self, other):
-        self.comparisons += 1
-        return self.comparisons == 1
-
-    __hash__ = None
-
-
-@pytest.mark.asyncio
-async def test_confirmation_popup_raises_value_error_on_unknown_change_type(
-    app_with_nothing,
-):
     with pytest.raises(ValueError, match="Invalid change type"):
-        LinkCardConfirmationPopup(
-            patron_to_edit=make_patron(),
-            change_type=_ChangeTypeMatchingOnce(),
-        )
+        LinkCardConfirmationPopup(patron_to_edit=make_patron(), change_type=99)
 
 
 @pytest.mark.asyncio

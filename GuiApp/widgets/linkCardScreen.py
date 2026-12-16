@@ -38,11 +38,12 @@ class LinkCardScreen(Screen):
         selectedPatron = self.manager.database.getPatronData(patronID=identifier)
 
         def on_confirm(*args):
+            linked_patron_id = self.manager.database.getPatronIdByCardId(
+                cardId=self.card_id_to_link
+            )
             if (
-                not self.manager.database.getPatronIdByCardId(
-                    cardId=self.card_id_to_link
-                )
-                is None
+                linked_patron_id is not None
+                and linked_patron_id != selectedPatron.patronId
             ):
                 ErrorMessagePopup(
                     errorMessage="Card ID already linked to another user."
