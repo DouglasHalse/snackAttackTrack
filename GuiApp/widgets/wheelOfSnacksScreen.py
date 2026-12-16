@@ -201,7 +201,7 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         selected_snacks = self.get_selected_snacks()
         self.ids.wheel_widget.set_snacks(selected_snacks)
 
-    def on_spin_started(self, *args):
+    def on_spin_started(self, *args):  # pragma: no cover - never bound or dispatched
         pass
 
     def on_going_to_top_up_screen(self, *args):
