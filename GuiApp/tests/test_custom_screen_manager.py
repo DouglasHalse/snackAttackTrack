@@ -260,7 +260,8 @@ async def test_start_and_stop_debug_display(app_with_only_users):
     screen_manager._start_debug_display()
     first_event = screen_manager._idle_display_event
     assert first_event is not None
-    assert 0 < screen_manager.idle_timer_remaining <= 30.0
+    # Float rounding can push the computed remaining time slightly above 30.
+    assert screen_manager.idle_timer_remaining == pytest.approx(30.0)
 
     screen_manager._start_debug_display()
     second_event = screen_manager._idle_display_event
@@ -285,7 +286,7 @@ async def test_update_debug_display_tracks_deadline_and_stops_when_disabled(
     screen_manager._logout_deadline = Clock.get_time() + 25.0
 
     screen_manager._update_debug_display(0)
-    assert 0 < screen_manager.idle_timer_remaining <= 25.0
+    assert screen_manager.idle_timer_remaining == pytest.approx(25.0)
 
     settings_manager.set_setting_value(
         settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER, value=False

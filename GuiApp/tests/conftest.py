@@ -203,7 +203,55 @@ def _reset_screen_state(sm):
     login_screen.ids["LoginScreenUserGridLayout"].clear_widgets()
     login_screen._letter_widget_map.clear()
     login_screen.scroll_did_occur = False
+    login_screen._alphabet_scroll_event = None
+    login_screen._screen_active = False
     screens["logScreen"].ids.logRecycleView.data = []
+
+
+def _reset_settings_screen(sm):
+    """Sync settings rows back to the restored default settings."""
+    from widgets.editSystemSettingsScreen import (
+        BoolSettingRow,
+        EnumSettingRow,
+        FloatSettingRow,
+        StringSettingRow,
+    )
+
+    disabled_when_off = {
+        SettingName.AUTO_LOGOUT_ON_IDLE_TIME: SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE,
+        SettingName.GO_TO_SPLASH_SCREEN_ON_IDLE_TIME: (
+            SettingName.GO_TO_SPLASH_SCREEN_ON_IDLE_ENABLE
+        ),
+        SettingName.EXCITING_GAMBLING: SettingName.ENABLE_GAMBLING,
+    }
+    row_types = (BoolSettingRow, EnumSettingRow, FloatSettingRow, StringSettingRow)
+    screen = sm.get_screen("editSystemSettingsScreen")
+    settings = sm.settingsManager
+    for row in screen.walk():
+        if not isinstance(row, row_types):
+            continue
+        value = settings.get_setting_value(settingName=row.settingName)
+        if isinstance(row, BoolSettingRow):
+            row.setImage(value)
+        elif isinstance(row, (FloatSettingRow, StringSettingRow)):
+            text_input = row.ids.textInput
+            new_text = str(value)
+            if text_input.text != new_text:
+                text_input.unbind(text=row.on_text)
+                text_input.text = new_text
+                text_input.bind(text=row.on_text)
+        else:
+            spinner = row.ids.spinner
+            spinner.unbind(text=row._on_spinner_text)
+            row._update_display()
+            spinner.bind(text=row._on_spinner_text)
+        dependency = disabled_when_off.get(row.settingName)
+        row.set_disabled(
+            dependency is not None
+            and not settings.get_setting_value(settingName=dependency)
+        )
+    screen._return_screen = "adminScreen"
+    screen._scroll_to_payment_on_enter = False
 
 
 async def _return_to_splash(sm):
@@ -262,6 +310,7 @@ async def _reset_app(app, paths, schema_version):
 
     app.settingsManager.settings = copy.deepcopy(app._default_test_settings)
     _remove_if_exists(paths["settings"])
+    _reset_settings_screen(sm)
 
     await _return_to_splash(sm)
     _rebuild_database(app, paths, schema_version)

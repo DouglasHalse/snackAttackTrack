@@ -7,15 +7,23 @@ import types
 
 import pytest
 from kivy.clock import Clock
+from kivy.factory import Factory
 from kivy.uix.widget import Widget
 
 from tests.helpers import wait_for, wait_frames
 import widgets.uiElements.labels as labels_module
 import widgets.uiElements.scrollviews as scrollviews_module
 import widgets.uiElements.textInputs as text_inputs_module
-from widgets.uiElements.buttons import BoxLayoutButton
+from widgets.clickableTable import ClickableTableEntry
+from widgets.editSystemSettingsScreen import SettingToggleButton
+from widgets.uiElements.buttons import (
+    ClickableBoxLayout,
+    PressButton,
+    PressButtonBase,
+)
 from widgets.uiElements.labels import AutoScrollingLabel
 from widgets.uiElements.navigationHeader import (
+    NavigationBackButton,
     NavigationHeader,
     NavigationSettingsButton,
 )
@@ -599,7 +607,7 @@ class _TouchStub:
 
 @pytest.mark.asyncio
 async def test_press_animator_animates_on_press_and_release(kivy_app):
-    button = BoxLayoutButton(size=(100, 50), pos=(10, 10))
+    button = PressButtonBase(size=(100, 50), pos=(10, 10))
     touch = _TouchStub((50, 35))
 
     button.on_touch_down(touch)
@@ -617,7 +625,7 @@ async def test_press_animator_animates_on_press_and_release(kivy_app):
 
 @pytest.mark.asyncio
 async def test_press_animator_resets_offset_on_touch_up_outside(kivy_app):
-    button = BoxLayoutButton(size=(100, 50), pos=(10, 10))
+    button = PressButtonBase(size=(100, 50), pos=(10, 10))
     touch = _TouchStub((50, 35))
 
     button.on_touch_down(touch)
@@ -636,6 +644,30 @@ async def test_press_animator_resets_offset_on_touch_up_outside(kivy_app):
 
     # Touches not grabbed by the button pass straight through
     button.on_touch_up(_TouchStub((50, 35)))
+
+
+@pytest.mark.asyncio
+async def test_factory_resolves_renamed_widget_classes(kivy_app):
+    assert Factory.get("ClickableBoxLayout") is ClickableBoxLayout
+    assert Factory.get("ClickableTableEntry") is ClickableTableEntry
+    assert Factory.get("SettingToggleButton") is SettingToggleButton
+    assert Factory.get("PressButtonBase") is PressButtonBase
+    assert Factory.get("PressButton") is PressButton
+    assert Factory.get("NavigationBackButton") is NavigationBackButton
+    assert Factory.get("NavigationSettingsButton") is NavigationSettingsButton
+
+
+@pytest.mark.asyncio
+async def test_about_popup_close_button_uses_clickable_box_layout(kivy_app):
+    popup = Factory.AboutPopup()
+    popup.open()
+    await wait_for(lambda: popup.parent is not None, message="AboutPopup did not open")
+    close_buttons = [
+        widget for widget in popup.walk() if isinstance(widget, ClickableBoxLayout)
+    ]
+    assert len(close_buttons) == 1
+    close_buttons[0].dispatch("on_release")
+    await wait_for(lambda: popup.parent is None, message="AboutPopup did not close")
 
 
 # --- AutoScrollingLabel ---

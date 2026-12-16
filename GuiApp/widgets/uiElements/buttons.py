@@ -1,15 +1,20 @@
 from kivy.properties import StringProperty
 from kivy.uix.behaviors import ButtonBehavior
+from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
 from widgets.uiElements.layouts import ClickableRoundedTwoColorGridLayout
 from widgets.uiElements.behaviors import PressAnimator
 
 
-class BoxLayoutButton(PressAnimator, ButtonBehavior, FloatLayout):
+class ClickableBoxLayout(ButtonBehavior, BoxLayout):
     pass
 
 
-class PressButton(BoxLayoutButton):
+class PressButtonBase(PressAnimator, ButtonBehavior, FloatLayout):
+    pass
+
+
+class PressButton(PressButtonBase):
     button_color_name = StringProperty("green_button")
 
 
