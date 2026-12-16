@@ -186,6 +186,21 @@ class TestLifecycleHooks:
         )
         stop_app.assert_called_once_with()
 
+    def test_app_exception_handler_forwards_to_on_exception(
+        self, kivy_app, main_module
+    ):
+        """The Kivy ExceptionHandler bridge should call on_exception and PASS."""
+        from kivy.base import ExceptionManager
+
+        app = kivy_app
+        handler = main_module.AppExceptionHandler(app)
+        error = RuntimeError("event loop failure")
+        with mock.patch.object(app, "on_exception") as on_exception:
+            result = handler.handle_exception(error)
+
+        on_exception.assert_called_once_with(error)
+        assert result == ExceptionManager.PASS
+
 
 class TestMain:
     """Verify main(): env parsing, CLI flags, settings log level and app launch."""
@@ -267,6 +282,7 @@ class TestMain:
         [
             ("debug", logging.DEBUG),
             ("WARNING", logging.WARNING),
+            ("basic_format", logging.INFO),
             ("NOT_A_LEVEL", logging.INFO),
             (None, logging.INFO),
         ],
@@ -302,6 +318,18 @@ class TestMain:
         for handler in root_logger.handlers:
             assert handler.level == logging.DEBUG
 
+    def test_applies_integer_log_level_from_settings(self, main_module, main_env):
+        """A numeric LOG_LEVEL setting is used directly instead of being discarded."""
+        main_env(env_log_level="ERROR", setting_log_level=logging.WARNING)
+
+        main_module.main()
+
+        root_logger = logging.getLogger()
+        assert root_logger.level == logging.WARNING
+        assert root_logger.handlers
+        for handler in root_logger.handlers:
+            assert handler.level == logging.WARNING
+
     def test_falls_back_to_env_level_for_unknown_setting(self, main_module, main_env):
         """An unparsable LOG_LEVEL setting keeps the env-derived level."""
         main_env(env_log_level="ERROR", setting_log_level="NOT_A_SETTING")
@@ -313,6 +341,45 @@ class TestMain:
         assert root_logger.handlers
         for handler in root_logger.handlers:
             assert handler.level == logging.ERROR
+
+    def test_falls_back_to_env_level_for_non_string_setting(
+        self, main_module, main_env
+    ):
+        """A non-numeric, non-string LOG_LEVEL setting keeps the env-derived level."""
+        main_env(env_log_level="ERROR", setting_log_level=None)
+
+        main_module.main()
+
+        root_logger = logging.getLogger()
+        assert root_logger.level == logging.ERROR
+        assert root_logger.handlers
+        for handler in root_logger.handlers:
+            assert handler.level == logging.ERROR
+
+    def test_registers_exception_handler_during_app_run(self, main_module, main_env):
+        """main() should register the exception handler around app.run()."""
+        from kivy.base import ExceptionManager
+
+        _factory, app_instance, _window = main_env()
+        handlers_during_run = []
+
+        def _run():
+            handlers_during_run.extend(ExceptionManager.handlers)
+
+        app_instance.run.side_effect = _run
+
+        main_module.main()
+
+        assert any(
+            isinstance(handler, main_module.AppExceptionHandler)
+            and handler.app is app_instance
+            for handler in handlers_during_run
+        )
+        assert not any(
+            isinstance(handler, main_module.AppExceptionHandler)
+            and handler.app is app_instance
+            for handler in ExceptionManager.handlers
+        )
 
     def test_running_module_as_script_runs_main(
         self, tmp_path, monkeypatch, configured_logger, main_module

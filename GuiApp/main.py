@@ -20,6 +20,7 @@ Config.set("input", "mtdev_%(name)s", "probesysfs,provider=mtdev")
 Config.set("input", "hid_%(name)s", "probesysfs,provider=hidinput")
 
 from kivy.app import App
+from kivy.base import ExceptionHandler, ExceptionManager
 from kivy.core.window import Window
 from kivy.lang import Builder
 from kivy.modules import inspector
@@ -67,6 +68,18 @@ from widgets.wheelOfSnacksScreen import WheelOfSnacksScreen
 
 
 resource_add_path("GuiApp")
+
+
+class AppExceptionHandler(ExceptionHandler):
+    """Forward Kivy event-loop exceptions to the app."""
+
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+
+    def handle_exception(self, exception):
+        self.app.on_exception(exception)
+        return ExceptionManager.PASS
 
 
 class snackAttackTrackApp(App):
@@ -191,10 +204,21 @@ class snackAttackTrackApp(App):
         return True
 
 
+def _resolve_log_level(value, default=logging.INFO):
+    """Resolve a logging level from an int or level name."""
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        level = logging.getLevelName(value.upper())
+        if isinstance(level, int):
+            return level
+    return default
+
+
 def main():
     # Parse log level from env first, fallback to INFO
     log_level_str = os.environ.get("SNACKATTACK_LOG_LEVEL", "INFO")
-    log_level = getattr(logging, log_level_str.upper(), logging.INFO)
+    log_level = _resolve_log_level(log_level_str)
     setup_logging(log_level=log_level)
     logger = get_logger(__name__)
     logger.info("Snack Attack Track starting up")
@@ -229,16 +253,19 @@ def main():
     setting_log_level = app.settingsManager.get_setting_value(
         settingName=SettingName.LOG_LEVEL
     )
-    log_level_value = logging.getLevelName(setting_log_level)
-    if not isinstance(log_level_value, int):
-        log_level_value = log_level
+    log_level_value = _resolve_log_level(setting_log_level, default=log_level)
     root_logger = logging.getLogger()
     root_logger.setLevel(log_level_value)
     for handler in root_logger.handlers:
         handler.setLevel(log_level_value)
 
     logger.info("Kivy app starting main loop (log_level=%s)", setting_log_level)
-    app.run()
+    exception_handler = AppExceptionHandler(app)
+    ExceptionManager.add_handler(exception_handler)
+    try:
+        app.run()
+    finally:
+        ExceptionManager.remove_handler(exception_handler)
     logger.info("Snack Attack Track shut down")
 
 
