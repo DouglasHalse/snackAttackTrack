@@ -1,6 +1,6 @@
 import pytest
 
-from app_types import Credits
+from app_types import Credits, SnackData
 from widgets.settingsManager import SettingName
 
 
@@ -482,3 +482,39 @@ async def test_order_is_not_changed_after_purchase(app_on_buy_screen):
     assert entry1["entryIdentifier"] == snack1.snackId
     assert entry2["entryIdentifier"] == snack2.snackId
     assert entry3["entryIdentifier"] == snack3.snackId
+
+
+@pytest.mark.asyncio
+async def test_inventory_refreshes_snack_changes_on_reentry(app_on_buy_screen):
+    app = app_on_buy_screen
+    db = app.screenManager.database
+    snack = db.getAllSnacks()[0]
+    screen = app.screenManager.current_screen
+    screen.itemClickedInInventory(snackId=snack.snackId)
+
+    db.updateSnackData(
+        snackId=snack.snackId,
+        newSnackData=SnackData(
+            snack.snackId,
+            "Renamed Snack",
+            snack.quantity,
+            snack.imageID,
+            Credits("9.99"),
+        ),
+    )
+
+    screen.ids.cancelButton.dispatch("on_release")
+    assert app.screenManager.current == "mainUserPage"
+    app.screenManager.current_screen.ids.buyOption.dispatch("on_release")
+    assert app.screenManager.current == "buyScreen"
+    screen = app.screenManager.current_screen
+
+    entry = next(
+        entry
+        for entry in screen.ids.inventoryTable.ids.rw.data
+        if entry["entryIdentifier"] == snack.snackId
+    )
+    assert entry["entryContents"] == ["Renamed Snack", str(snack.quantity), "9.99"]
+
+    screen.itemClickedInInventory(snackId=snack.snackId)
+    assert screen.ids.totalPriceLabel.text == "Total price: 9.99 credits"

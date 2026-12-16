@@ -18,6 +18,10 @@ class ClickableTableColumnLabel(Label):
         self.text = columnName
 
 
+class ClickableTablePlainLabel(Label):
+    pass
+
+
 class ClickableTableEntry(RecycleDataViewBehavior, ClickableBoxLayout):
     clickableTable = None
     entryContents = None
@@ -38,6 +42,7 @@ class ClickableTableEntry(RecycleDataViewBehavior, ClickableBoxLayout):
         self.selected = data["selected"]
         self.index = index
 
+        plainColumns = getattr(self.clickableTable, "plainColumns", None) or []
         # If the entry has children, then we can reuse them
         if len(self.children) == len(self.entryContents):
             reversedContents = list(reversed(self.entryContents))
@@ -47,19 +52,25 @@ class ClickableTableEntry(RecycleDataViewBehavior, ClickableBoxLayout):
             ):
                 child.text = columnText
                 child.size_hint_x = columnProportion
-                # Schedule the label width initialization to run in the next frame
-                Clock.schedule_once(child.initLabelWidth, 0)
+                if hasattr(child, "initLabelWidth"):
+                    # Schedule the label width initialization to run in the next frame
+                    Clock.schedule_once(child.initLabelWidth, 0)
         else:
             self.clear_widgets()
-            for columnText, columnProportion in zip(
-                self.entryContents, self.columnProportions
+            for columnIndex, (columnText, columnProportion) in enumerate(
+                zip(self.entryContents, self.columnProportions)
             ):
-                self.add_widget(
-                    AutoScrollingLabel(
+                if columnIndex in plainColumns:
+                    label = ClickableTablePlainLabel(
                         text=columnText,
                         size_hint_x=columnProportion,
                     )
-                )
+                else:
+                    label = AutoScrollingLabel(
+                        text=columnText,
+                        size_hint_x=columnProportion,
+                    )
+                self.add_widget(label)
 
         # Work around to reset the opacity of the entry when it is refreashed
         # to avoid the entry being visible outside of table
@@ -92,10 +103,15 @@ class ClickableTable(GridLayout):
 
     columns: list[str]
         The column names of the table
+    plainColumns: list[int]
+        Zero-based column indices rendered as plain labels instead of
+        AutoScrollingLabel cells. Columns whose contents always fit should be
+        listed here; the default (empty) keeps every cell scrolling.
     """
 
     columns = None
     columnExamples = None
+    plainColumns = None
 
     def __init__(
         self,

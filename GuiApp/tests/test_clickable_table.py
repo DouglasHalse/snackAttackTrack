@@ -5,8 +5,10 @@ import pytest
 from widgets.clickableTable import (
     ClickableTable,
     ClickableTableEntry,
+    ClickableTablePlainLabel,
     get_str_pixel_width,
 )
+from widgets.uiElements.labels import AutoScrollingLabel
 
 
 def make_buffered_table(columns=None, column_examples=None):
@@ -266,3 +268,49 @@ async def test_entry_press_without_table_handler_is_noop(app_with_nothing):
     entry.onPress()
 
     assert table.onEntryPressed("snack-a") is None
+
+
+@pytest.mark.asyncio
+async def test_entry_uses_auto_scrolling_labels_without_plain_columns(app_with_nothing):
+    table = make_kv_posted_table(["Snack name", "Quantity", "Price"])
+    entry = ClickableTableEntry()
+    entry.refresh_view_attrs(
+        None,
+        0,
+        {
+            "clickableTable": table,
+            "entryContents": ["Banana", "10", "0.42"],
+            "columnProportions": table.columnProportions,
+            "entryIdentifier": 1,
+            "selected": True,
+        },
+    )
+
+    labels = list(reversed(entry.children))
+    assert [label.text for label in labels] == ["Banana", "10", "0.42"]
+    assert all(isinstance(label, AutoScrollingLabel) for label in labels)
+
+
+@pytest.mark.asyncio
+async def test_entry_uses_plain_labels_for_plain_columns(app_with_nothing):
+    table = make_kv_posted_table(["Snack name", "Quantity", "Price"])
+    table.plainColumns = [1, 2]
+    entry = ClickableTableEntry()
+    data = {
+        "clickableTable": table,
+        "entryContents": ["Banana", "10", "0.42"],
+        "columnProportions": table.columnProportions,
+        "entryIdentifier": 1,
+        "selected": True,
+    }
+    entry.refresh_view_attrs(None, 0, data)
+
+    labels = list(reversed(entry.children))
+    assert isinstance(labels[0], AutoScrollingLabel)
+    assert all(isinstance(label, ClickableTablePlainLabel) for label in labels[1:])
+    assert [label.text for label in labels] == ["Banana", "10", "0.42"]
+
+    data["entryContents"] = ["Apple", "7", "1.05"]
+    entry.refresh_view_attrs(None, 0, data)
+    assert list(reversed(entry.children)) == labels
+    assert [label.text for label in labels] == ["Apple", "7", "1.05"]
