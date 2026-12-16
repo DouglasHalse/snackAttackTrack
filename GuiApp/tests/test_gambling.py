@@ -9,6 +9,7 @@ from app_types import Credits, SnackData, TransactionType
 from tests.helpers import wait_frames, wait_for, wait_for_screen
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.popups.insufficientFundsPopup import InsufficientFundsPopup
+from widgets.popups.noPaymentMethodPopup import NoPaymentMethodPopup
 from widgets.settingsManager import SettingName
 from widgets.uiElements.WheelOfSnacksWidget import WheelWidget
 
@@ -599,6 +600,56 @@ async def test_wheel_top_up_detour_preserves_partial_selection(app):
     } == expected_selection
     assert app.screenManager.getCurrentPatron().totalCredits == Credits("0.00")
     assert gamble_transactions(app, db.getPatronIdByCardId("123456789")) == []
+
+
+@pytest.mark.asyncio
+async def test_wheel_selection_survives_payment_setup_round_trip(app):
+    screen_manager = app.screenManager
+    snacks = {s.snackName: s for s in screen_manager.database.getAllSnacks()}
+    screen_manager.settingsManager.set_setting_value(
+        settingName=SettingName.PAYMENT_SWISH_NUMBER, value=""
+    )
+    await login(app, card_id="123456789")
+    login_popup = screen_manager.no_payment_method_popup
+    assert login_popup is not None
+    login_popup.dismiss(animation=False)
+    await wait_for(lambda: screen_manager.no_payment_method_popup is None)
+    await wait_for(lambda: find_popup(NoPaymentMethodPopup) is None)
+
+    screen_manager.current_screen.ids.gambleOption.dispatch("on_release")
+    await wait_for_screen(screen_manager, "wheelOfSnacksScreen")
+    screen = screen_manager.current_screen
+
+    screen.item_clicked(snacks["Snack1"].snackId)
+    expected_selection = {snacks["Snack2"].snackId, snacks["Snack3"].snackId}
+    assert set(win_table_selected(app)) == expected_selection
+
+    screen.ids.spin_button.dispatch("on_release")
+    popup = screen.insufficient_funds_popup
+    assert popup is not None
+    assert popup.credits_needed == Credits("13.50")
+    popup.ids.topUpButton.dispatch("on_release")
+
+    assert screen_manager.current == "wheelOfSnacksScreen"
+    assert screen_manager.top_up_requestee is None
+    payment_popup = screen_manager.no_payment_method_popup
+    assert payment_popup is not None
+    await wait_for(
+        lambda: find_popup(NoPaymentMethodPopup) is payment_popup,
+        message="payment popup was not attached to the window",
+    )
+    payment_popup.ids.setPaymentMethodButton.dispatch("on_release")
+    await wait_for_screen(screen_manager, "editSystemSettingsScreen")
+
+    settings_screen = screen_manager.get_screen("editSystemSettingsScreen")
+    settings_screen.ids.header.ids.backButton.dispatch("on_release")
+    await wait_for_screen(screen_manager, "wheelOfSnacksScreen")
+
+    assert set(win_table_selected(app)) == expected_selection
+    assert screen.ids.cost_label.text == "One spin costs: 13.50 Credits"
+    assert {
+        snack.snackId for snack in screen.ids.wheel_widget.snacks
+    } == expected_selection
 
 
 @pytest.mark.asyncio

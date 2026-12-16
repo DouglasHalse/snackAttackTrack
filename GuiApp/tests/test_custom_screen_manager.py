@@ -411,6 +411,23 @@ async def test_logout_clears_buy_screen_snack_stash(app_on_buy_screen):
 
 
 @pytest.mark.asyncio
+async def test_logout_clears_stashed_cart_and_selection_without_top_up(
+    app_on_buy_screen,
+):
+    screen_manager = app_on_buy_screen.screenManager
+    buy_screen = screen_manager.get_screen("buyScreen")
+    wheel_screen = screen_manager.get_screen("wheelOfSnacksScreen")
+    buy_screen.snackStash = {"snack": 2}
+    wheel_screen.selected_snacks_stash = [1, 2]
+    assert screen_manager.top_up_requestee is None
+
+    screen_manager.logout()
+
+    assert buy_screen.snackStash == {}
+    assert wheel_screen.selected_snacks_stash == []
+
+
+@pytest.mark.asyncio
 async def test_logout_dismisses_no_payment_method_popup(app_with_only_users):
     screen_manager = app_with_only_users.screenManager
     screen_manager.show_no_payment_method_popup()

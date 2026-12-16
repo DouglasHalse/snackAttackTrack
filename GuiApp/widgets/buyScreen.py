@@ -30,11 +30,13 @@ class BuyScreen(GridLayoutScreen):
     def on_back_button_pressed(self, *args):
         self.manager.transitionToScreen("mainUserPage", transitionDirection="right")
 
-    def on_going_to_top_up_screen(self, *args):
-        snacksInShoppingCart = self.getSnacksInShoppingCart()
-        for snack in snacksInShoppingCart:
+    def stash_snacks_in_shopping_cart(self, *args):
+        self.snackStash = {}
+        for snack in self.getSnacksInShoppingCart():
             self.snackStash[snack.snackId] = snack.quantity
 
+    def on_going_to_top_up_screen(self, *args):
+        self.stash_snacks_in_shopping_cart()
         self.manager.top_up_requestee = "buyScreen"
 
     def pop_snack_stash(self):
@@ -53,7 +55,9 @@ class BuyScreen(GridLayoutScreen):
         self.snackStash = {}
 
     def on_pre_leave(self, *args):
-        self.snackStash = {}
+        # Keep the stash while payment setup is open so the cart is restored on return
+        if self.manager.current != "editSystemSettingsScreen":
+            self.snackStash = {}
         if self.insufficient_funds_popup:
             self.insufficient_funds_popup.dismiss()
             self.insufficient_funds_popup = None
@@ -232,7 +236,8 @@ class BuyScreen(GridLayoutScreen):
                 screen_manager=self.manager, credits_needed=creditsNeeded
             )
             self.insufficient_funds_popup.bind(
-                on_top_up_pressed=self.on_going_to_top_up_screen
+                on_top_up_pressed=self.on_going_to_top_up_screen,
+                on_top_up_blocked=self.stash_snacks_in_shopping_cart,
             )
             self.insufficient_funds_popup.open()
             return
