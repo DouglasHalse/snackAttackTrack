@@ -15,6 +15,7 @@ from app_types import (
     transactionTypeToPresentableString,
 )
 from tests.helpers import wait_for, wait_for_screen, wait_until_stable
+from widgets.clickableTable import ClickableTableEntry
 from widgets.popups.editSummaryPopup import EditSummaryPopup
 from widgets.popups.gambleSummaryPopup import GambleSummaryPopup
 from widgets.popups.purchaseSummaryPopup import PurchaseSummaryPopup
@@ -193,6 +194,84 @@ async def test_history_entry_opens_summary_popup_for_each_type(app):
     assert content.height > height_before
     assert gamble_popup.height == content.height
     gamble_popup.dismiss(animation=False)
+
+
+@pytest.mark.asyncio
+async def test_purchase_summary_popup_row_tap_does_not_crash(app):
+    history_data = HistoryData(
+        transactionId=1,
+        transactionType=TransactionType.PURCHASE,
+        transactionDate=datetime(2026, 2, 1, 9, 0, 0, 500000),
+        amountBeforeTransaction=Credits("10.00"),
+        amountAfterTransaction=Credits("5.00"),
+        transactionItems=[SnackData(1, "Snack1", 2, "", Credits("2.50"))],
+    )
+    popup = PurchaseSummaryPopup(historyData=history_data)
+    popup.open()
+    table = popup.ids.itemsBoughtTable
+    await wait_for(
+        lambda: bool(table.ids.rw.children and table.ids.rw.children[0].children),
+        message="purchase summary rows did not render",
+    )
+
+    entry = table.ids.rw.children[0].children[0]
+    assert isinstance(entry, ClickableTableEntry)
+    entry.onPress()
+
+    popup.dismiss(animation=False, force=True)
+
+
+@pytest.mark.asyncio
+async def test_gamble_summary_popup_row_tap_does_not_crash(app):
+    history_data = HistoryData(
+        transactionId=2,
+        transactionType=TransactionType.GAMBLE,
+        transactionDate=datetime(2026, 2, 1, 9, 0, 0, 500000),
+        amountBeforeTransaction=Credits("5.00"),
+        amountAfterTransaction=Credits("1.50"),
+        transactionItems=[SnackData(1, "Snack1", 1, "", Credits("4.00"))],
+    )
+    popup = GambleSummaryPopup(historyData=history_data)
+    popup.open()
+    table = popup.ids.itemsWonTable
+    await wait_for(
+        lambda: bool(table.ids.rw.children and table.ids.rw.children[0].children),
+        message="gamble summary rows did not render",
+    )
+
+    entry = table.ids.rw.children[0].children[0]
+    assert isinstance(entry, ClickableTableEntry)
+    entry.onPress()
+
+    popup.dismiss(animation=False, force=True)
+
+
+@pytest.mark.asyncio
+async def test_history_row_tap_forwards_identifier_to_popup(app):
+    transactions = seed_transactions(app)
+    await login(app)
+    await open_history_screen(app)
+    table = app.screenManager.current_screen.ids.historyTable
+    await wait_for(
+        lambda: bool(table.ids.rw.children and table.ids.rw.children[0].children),
+        message="history rows did not render",
+    )
+    gamble_id = transactions[TransactionType.GAMBLE].transactionId
+    entry = next(
+        entry
+        for entry in table.ids.rw.children[0].children
+        if entry.entryIdentifier == gamble_id
+    )
+
+    entry.onPress()
+    await wait_until_stable(
+        lambda: find_popup(GambleSummaryPopup) is not None
+        and getattr(find_popup(GambleSummaryPopup), "height", 0),
+        frames=2,
+    )
+    popup = find_popup(GambleSummaryPopup)
+    assert popup is not None
+    popup.dismiss(animation=False, force=True)
 
 
 @pytest.mark.asyncio
