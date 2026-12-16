@@ -1,8 +1,13 @@
 from string import ascii_uppercase
+import logging
+from unittest.mock import patch
 
 import pytest
+from kivy.clock import Clock
 
-from tests.helpers import wait_for, wait_for_screen, wait_frames
+from tests.helpers import FakeTouch, wait_for, wait_for_screen, wait_frames
+from widgets.settingsManager import SettingName
+from widgets.uiElements.alphabetStrip import AlphabetStrip
 
 
 @pytest.mark.asyncio
@@ -171,3 +176,207 @@ async def test_do_alphabet_scroll_guards_inactive_screen(app_with_only_users):
 
     # Should return silently — no crash
     screen._do_alphabet_scroll(widget)  # pylint: disable=protected-access
+
+
+def idle_return_events(screen):
+    return [
+        event
+        for event in Clock.get_events()
+        if event.get_callback() == screen.goToSplashScreen
+    ]
+
+
+async def wait_for_login_layout(app):
+    screen = app.screenManager.current_screen
+    sv = screen.ids["scrollView"]
+    grid = screen.ids["LoginScreenUserGridLayout"]
+    strip = screen.ids["alphabetStrip"]
+    await wait_for(
+        lambda: sv.width > 0 and grid.width > sv.width and strip.height > 0,
+        message="login screen did not lay out",
+    )
+    return screen, sv, grid, strip
+
+
+def expected_letter_scroll_x(screen, sv, grid, letter):
+    widget = screen.get_user_widget_for_letter(letter)
+    assert widget is not None
+    content_w = max(0, grid.width - sv.width)
+    assert content_w > 0
+    widget_center = widget.x + widget.width / 2
+    return max(0, min((widget_center - sv.width / 2) / content_w, 1))
+
+
+@pytest.mark.asyncio
+async def test_login_click_rejected_after_scroll(app_with_only_users, caplog):
+    app = app_with_only_users
+    assert app.screenManager.current == "splashScreen"
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen = app.screenManager.current_screen
+
+    user_widget = next(
+        widget
+        for widget in screen.ids["LoginScreenUserGridLayout"].children
+        if getattr(widget, "first_name", None) == "User2FirstName"
+    )
+
+    touch = FakeTouch(x=100.0, y=50.0, ox=80.0)
+    with caplog.at_level(logging.DEBUG):
+        screen._on_user_list_scrolled(  # pylint: disable=protected-access
+            screen.ids["scrollView"], touch
+        )
+        assert screen.scroll_did_occur is True
+        user_widget.Clicked()
+
+    assert app.screenManager.current == "loginScreen"
+    assert app.screenManager._currentPatron is None  # pylint: disable=protected-access
+    rejected = [r.getMessage() for r in caplog.records if "REJECTED" in r.getMessage()]
+    assert len(rejected) == 1
+    assert "User2FirstName" in rejected[0]
+
+    # The next touch-down clears the scroll flag, so the click now logs in
+    screen.on_touch_down(FakeTouch(x=-100.0, y=-100.0))
+    assert screen.scroll_did_occur is False
+    user_widget.Clicked()
+    await wait_for_screen(app.screenManager, "mainUserPage")
+    assert app.screenManager.current == "mainUserPage"
+
+
+@pytest.mark.asyncio
+async def test_scroll_handler_only_flags_drag_past_threshold(
+    app_with_only_users, caplog
+):
+    app = app_with_only_users
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen = app.screenManager.current_screen
+    scroll_view = screen.ids["scrollView"]
+    assert screen.scroll_did_occur is False
+
+    with caplog.at_level(logging.DEBUG):
+        screen._on_user_list_scrolled(  # pylint: disable=protected-access
+            scroll_view, FakeTouch(x=100.0, y=50.0, ox=95.0)
+        )
+        assert screen.scroll_did_occur is False
+        assert not [r for r in caplog.records if "Scroll flagged" in r.getMessage()]
+
+        screen._on_user_list_scrolled(  # pylint: disable=protected-access
+            scroll_view, FakeTouch(x=100.0, y=50.0, ox=94.0)
+        )
+        assert screen.scroll_did_occur is True
+
+        # Already flagged: further moves must not log again
+        screen._on_user_list_scrolled(  # pylint: disable=protected-access
+            scroll_view, FakeTouch(x=120.0, y=50.0, ox=80.0)
+        )
+
+    flagged = [
+        r.getMessage() for r in caplog.records if "Scroll flagged" in r.getMessage()
+    ]
+    assert len(flagged) == 1
+    assert "drag=6.0 px" in flagged[0]
+
+
+@pytest.mark.asyncio
+async def test_touch_down_resets_scroll_flag_and_idle_timer(app_with_only_users):
+    app = app_with_only_users
+    settings = app.screenManager.settingsManager
+    settings.set_setting_value(SettingName.GO_TO_SPLASH_SCREEN_ON_IDLE_ENABLE, True)
+    settings.set_setting_value(SettingName.GO_TO_SPLASH_SCREEN_ON_IDLE_TIME, 600.0)
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen = app.screenManager.current_screen
+
+    assert len(idle_return_events(screen)) == 1
+
+    screen.scroll_did_occur = True
+    with patch("widgets.loginScreen.Clock") as clock_mock:
+        screen.on_touch_down(FakeTouch(x=-100.0, y=-100.0))
+
+    assert screen.scroll_did_occur is False
+    clock_mock.unschedule.assert_called_once_with(screen.goToSplashScreen)
+    clock_mock.schedule_once.assert_called_once_with(screen.goToSplashScreen, 600.0)
+
+
+@pytest.mark.asyncio
+async def test_idle_return_disabled_does_not_schedule_timer(app_with_only_users):
+    app = app_with_only_users
+    settings = app.screenManager.settingsManager
+    settings.set_setting_value(SettingName.GO_TO_SPLASH_SCREEN_ON_IDLE_ENABLE, False)
+    settings.set_setting_value(SettingName.GO_TO_SPLASH_SCREEN_ON_IDLE_TIME, 600.0)
+
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen = app.screenManager.current_screen
+    assert idle_return_events(screen) == []
+
+    with patch("widgets.loginScreen.Clock") as clock_mock:
+        screen.on_touch_down(FakeTouch(x=-100.0, y=-100.0))
+
+    clock_mock.schedule_once.assert_not_called()
+    clock_mock.unschedule.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_go_to_splash_screen_transitions(app_with_only_users):
+    app = app_with_only_users
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+
+    app.screenManager.current_screen.goToSplashScreen()
+    await wait_for_screen(app.screenManager, "splashScreen")
+    assert app.screenManager.current == "splashScreen"
+
+
+@pytest.mark.asyncio
+async def test_alphabet_scroll_guard_when_content_fits_screen(app_with_only_users):
+    app = app_with_only_users
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen = app.screenManager.current_screen
+    scroll_view = screen.ids["scrollView"]
+    grid = screen.ids["LoginScreenUserGridLayout"]
+    await wait_for(
+        lambda: scroll_view.width > 0 and grid.width > 0,
+        message="login user grid did not lay out",
+    )
+    assert grid.width <= scroll_view.width
+    widget = screen.get_user_widget_for_letter("U")
+    assert widget is not None
+    initial_scroll_x = scroll_view.scroll_x
+
+    screen._do_alphabet_scroll(widget)  # pylint: disable=protected-access
+    await wait_frames(3)
+
+    assert scroll_view.scroll_x == initial_scroll_x
+
+
+@pytest.mark.asyncio
+async def test_alphabet_strip_touch_scrolls_list(app_with_only_users):
+    app = app_with_only_users
+    db = app.screenManager.database
+    for i, letter in enumerate(ascii_uppercase):
+        db.addPatron(
+            first_name=f"{letter}aronFirst",
+            last_name=f"{letter}aronLast",
+            employee_id=f"T{i:06d}",
+        )
+
+    assert app.screenManager.current == "splashScreen"
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen, sv, grid, strip = await wait_for_login_layout(app)
+
+    expected = expected_letter_scroll_x(screen, sv, grid, "M")
+
+    slot_width = strip.width / strip.letter_count
+    x = strip.x + (AlphabetStrip.LETTERS.index("M") + 0.5) * slot_width
+    touch = FakeTouch(x, strip.center_y)
+    assert strip.on_touch_down(touch) is True
+    await wait_for(
+        lambda: abs(sv.scroll_x - expected) < 0.02,
+        timeout=3.0,
+        message="letter touch did not scroll the user list",
+    )
+    assert strip.on_touch_up(touch) is True
