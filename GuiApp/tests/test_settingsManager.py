@@ -407,3 +407,103 @@ class TestIsPaymentMethodReady:
             SettingName.PAYMENT_SWISH_NUMBER, "1234567890"
         )
         assert settings_manager.is_payment_method_ready() is True
+
+
+# --- SettingsManager validation tests ---
+
+
+def test_add_setting_keeps_existing_value(settings_manager):
+    settings_manager.add_float_setting(SettingName.SPILL_FACTOR, 1.0, 0.0, 10.0)
+    settings_manager.set_setting_value(SettingName.SPILL_FACTOR, 2.0)
+
+    settings_manager.add_float_setting(SettingName.SPILL_FACTOR, 5.0, 0.0, 10.0)
+
+    assert settings_manager.get_setting_value(SettingName.SPILL_FACTOR) == 2.0
+
+
+def test_add_bool_setting_rejects_non_bool_default(settings_manager):
+    with pytest.raises(ValueError, match="must be a bool"):
+        settings_manager.add_bool_setting(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, 1)
+
+
+def test_add_float_setting_rejects_non_numeric_default(settings_manager):
+    with pytest.raises(ValueError, match="must be a number"):
+        settings_manager.add_float_setting(SettingName.SPILL_FACTOR, "1.0", 0.0, 10.0)
+
+
+def test_add_int_setting_rejects_non_int_default(settings_manager):
+    with pytest.raises(ValueError, match="must be an int"):
+        settings_manager.add_int_setting(
+            SettingName.DEBUG_AUTO_LOGOUT_TIMER, 5.0, 1, 10
+        )
+
+
+def test_add_string_setting_rejects_non_string_default(settings_manager):
+    with pytest.raises(ValueError, match="must be a string"):
+        settings_manager.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, 123)
+
+
+def test_add_enum_setting_rejects_wrong_enum_default(settings_manager):
+    with pytest.raises(ValueError, match="must be a member of SampleEnum"):
+        settings_manager.add_enum_setting(SettingName.LOG_LEVEL, "first", SampleEnum)
+
+
+def test_set_int_setting_value(settings_manager):
+    settings_manager.add_int_setting(SettingName.DEBUG_AUTO_LOGOUT_TIMER, 5, 1, 10)
+    settings_manager.set_setting_value(SettingName.DEBUG_AUTO_LOGOUT_TIMER, 7)
+    assert settings_manager.get_setting_value(SettingName.DEBUG_AUTO_LOGOUT_TIMER) == 7
+
+
+def test_set_int_setting_rejects_non_integer(settings_manager):
+    settings_manager.add_int_setting(SettingName.DEBUG_AUTO_LOGOUT_TIMER, 5, 1, 10)
+    with pytest.raises(ValueError, match="must be an integer"):
+        settings_manager.set_setting_value(SettingName.DEBUG_AUTO_LOGOUT_TIMER, "7")
+
+
+def test_set_int_setting_rejects_out_of_range(settings_manager):
+    settings_manager.add_int_setting(SettingName.DEBUG_AUTO_LOGOUT_TIMER, 5, 1, 10)
+    with pytest.raises(ValueError, match="must be between 1 and 10"):
+        settings_manager.set_setting_value(SettingName.DEBUG_AUTO_LOGOUT_TIMER, 11)
+
+
+def test_set_bool_setting_rejects_non_bool_value(settings_manager):
+    settings_manager.add_bool_setting(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, True)
+    with pytest.raises(ValueError, match="must be a boolean"):
+        settings_manager.set_setting_value(
+            SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, "true"
+        )
+
+
+def test_set_string_setting_rejects_non_string_value(settings_manager):
+    settings_manager.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "0723071057")
+    with pytest.raises(ValueError, match="must be a string"):
+        settings_manager.set_setting_value(SettingName.PAYMENT_SWISH_NUMBER, 123)
+
+
+def test_set_unknown_setting_raises_key_error(settings_manager):
+    with pytest.raises(KeyError):
+        settings_manager.set_setting_value(SettingName.SPILL_FACTOR, 1.0)
+
+
+def test_reset_unknown_setting_is_noop(settings_manager, settings_file):
+    settings_manager.reset_setting(SettingName.SPILL_FACTOR)
+    assert settings_manager.settings == {}
+    assert not settings_file.exists()
+
+
+class _FuturePaymentMethod(Enum):
+    """Stand-in for a hypothetical non-Swish payment method."""
+
+    SWISH = "swish"
+    CARD = "card"
+
+
+def test_is_payment_method_ready_false_for_non_swish_method(
+    settings_manager, monkeypatch
+):
+    monkeypatch.setattr(
+        "GuiApp.widgets.settingsManager.PaymentMethodType", _FuturePaymentMethod
+    )
+    settings_manager.add_string_setting(SettingName.PAYMENT_METHOD, "card")
+    settings_manager.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "1234567890")
+    assert settings_manager.is_payment_method_ready() is False

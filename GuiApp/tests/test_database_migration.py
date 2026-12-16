@@ -1,7 +1,10 @@
+import datetime
 import glob
+import logging
 import os
 import shutil
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
@@ -816,3 +819,132 @@ def test_full_v1_to_v3_migration(version_1_database, monkeypatch, tmp_path):
         "SELECT COUNT(*) FROM Transactions t JOIN Patrons p ON t.PatronID = p.PatronID"
     )
     assert cursor.fetchone()[0] == txn_count
+
+
+# ── Migrator and connector edge cases ──────────────────────────────
+
+
+def test_needs_migration_false_at_current_version(version_3_database):
+    _, cursor = version_3_database
+    assert DatabaseMigrator.needs_migration(cursor) is False
+
+
+def test_create_backup_replaces_existing_backup_file(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "source.db")
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE Marker (value TEXT)")
+    conn.execute("INSERT INTO Marker (value) VALUES ('fresh')")
+    conn.commit()
+
+    fixed_now = datetime.datetime(2024, 1, 2, 3, 4, 5)
+    monkeypatch.setattr(
+        "GuiApp.DatabaseMigrator.datetime",
+        SimpleNamespace(datetime=SimpleNamespace(now=lambda: fixed_now)),
+    )
+    backup_path = tmp_path / "database_backup_2024-01-02_03-04-05.db"
+    backup_path.write_text("stale backup", encoding="utf-8")
+
+    DatabaseMigrator.create_backup(conn)
+    conn.close()
+
+    assert backup_path.read_bytes()[:16] == b"SQLite format 3\x00"
+    backup_conn = sqlite3.connect(str(backup_path))
+    try:
+        assert backup_conn.execute("SELECT value FROM Marker").fetchone()[0] == "fresh"
+    finally:
+        backup_conn.close()
+
+
+class FailingBackupConnection:
+    """Stands in for a sqlite3 connection whose backup step raises."""
+
+    def __init__(self, db_path):
+        self.db_path = db_path
+
+    def execute(self, query):
+        assert query == "PRAGMA database_list"
+        return SimpleNamespace(fetchone=lambda: (0, "main", self.db_path))
+
+    def backup(self, target=None, pages=0, progress=None):
+        raise RuntimeError("disk full")
+
+
+def test_create_backup_logs_and_reraises_on_failure(tmp_path, caplog):
+    connection = FailingBackupConnection(str(tmp_path / "source.db"))
+
+    with caplog.at_level(logging.ERROR, logger="GuiApp.DatabaseMigrator"):
+        with pytest.raises(RuntimeError, match="disk full"):
+            DatabaseMigrator.create_backup(connection)
+
+    assert any(
+        record.levelno == logging.ERROR
+        and "Failed to create database backup: disk full" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_migrate_database_skips_missing_migration_method(
+    version_2_database, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    conn, cursor = version_2_database
+    monkeypatch.delattr(DatabaseMigrator, "migration_3")
+
+    DatabaseMigrator.migrate_database(conn, cursor)
+
+    assert DatabaseMigrator.get_stored_database_version(cursor) == 2
+
+
+def test_migrate_database_logs_critical_and_reraises(
+    version_1_database, monkeypatch, tmp_path, caplog
+):
+    monkeypatch.chdir(tmp_path)
+    conn, cursor = version_1_database
+
+    def failing_migration(connection, cursor):
+        raise RuntimeError("migration boom")
+
+    monkeypatch.setattr(DatabaseMigrator, "migration_2", failing_migration)
+
+    with caplog.at_level(logging.CRITICAL, logger="GuiApp.DatabaseMigrator"):
+        with pytest.raises(RuntimeError, match="migration boom"):
+            DatabaseMigrator.migrate_database(conn, cursor)
+
+    assert any(
+        record.levelno == logging.CRITICAL
+        and "Migration v2 FAILED: migration boom" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_connector_migrates_old_database_on_init(tmp_path):
+    db_path = str(tmp_path / "old_database.db")
+    SchemaBuilder.build(db_path, "v1")
+
+    connector = DatabaseConnector(db_path)
+    try:
+        assert (
+            DatabaseMigrator.get_stored_database_version(connector.cursor)
+            == DatabaseMigrator.CURRENT_SCHEMA_VERSION
+        )
+        assert _get_column_default(connector.cursor, "Patrons", "TotalCredits") == "0"
+        connector.cursor.execute("SELECT TotalCredits FROM Patrons WHERE PatronID = 1")
+        assert connector.cursor.fetchone()[0] == 551004
+        assert len(list(tmp_path.glob("database_backup_*.db"))) == 1
+    finally:
+        connector.close()
+
+
+def test_connector_init_skips_schema_version_backfill_for_current_database(tmp_path):
+    db_path = str(tmp_path / "current_database.db")
+    SchemaBuilder.build(db_path, "v3")
+
+    connector = DatabaseConnector(db_path)
+    try:
+        assert DatabaseMigrator.get_stored_database_version(connector.cursor) == 3
+        connector.cursor.execute(
+            "SELECT value FROM settings WHERE name = 'schema_version'"
+        )
+        assert connector.cursor.fetchone()[0] == "3"
+    finally:
+        connector.close()
