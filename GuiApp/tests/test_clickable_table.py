@@ -254,3 +254,15 @@ async def test_entry_press_forwards_identifier_to_table_handler(app_with_nothing
     entry.onPress()
 
     assert pressed == ["snack-a"]
+
+
+@pytest.mark.asyncio
+async def test_entry_press_without_table_handler_is_noop(app_with_nothing):
+    table = make_kv_posted_table()
+    entry = ClickableTableEntry()
+    entry.clickableTable = table
+    entry.entryIdentifier = "snack-a"
+
+    entry.onPress()
+
+    assert table.onEntryPressed("snack-a") is None

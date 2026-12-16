@@ -88,10 +88,12 @@ class ClickableTable(GridLayout):
     """
     A table that can have clickable entries
 
-    Entry presses call ``self.onEntryPressed(entryIdentifier)``. Screens bind
-    that handler in kv (``onEntryPressed: root.handler``), and the handler
-    receives the entryIdentifier assigned when the entry was added with
-    addEntry.
+    Entry presses call ``self.onEntryPressed(entryIdentifier)``. Screens that
+    react to row taps bind that handler in kv (``onEntryPressed: root.handler``)
+    or assign a callable to the instance; the handler receives the
+    entryIdentifier assigned when the entry was added with addEntry. The
+    handler is optional: the default implementation ignores the press, so
+    read-only tables can leave it unbound.
 
     columns: list[str]
         The column names of the table
@@ -155,7 +157,7 @@ class ClickableTable(GridLayout):
         entryContents: list[str]
             The contents of the row
         entryIdentifier: any
-            The identifier of the row that will be passed to the onEntryPressedCallback when the entry is pressed
+            The identifier of the row that will be passed to the onEntryPressed handler when the entry is pressed
 
         This function schedules the addition of the entry to the table data
         to ensure that it is added after the table has been initialized
@@ -343,3 +345,11 @@ class ClickableTable(GridLayout):
 
         # Scroll back to the top when cleared
         self.ids["rw"].scroll_y = 1.0
+
+    def onEntryPressed(self, entryIdentifier):
+        """Default no-op handler for entry presses.
+
+        Leaving ``onEntryPressed`` unbound makes the table read-only. Bind or
+        assign a callable that takes the pressed entry's ``entryIdentifier``
+        to react to row taps.
+        """
