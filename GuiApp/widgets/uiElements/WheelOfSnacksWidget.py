@@ -347,7 +347,7 @@ class WheelOfSnacksWidget(AnchorLayout):
             self.label_pan_animation.stop(self)
             self.label_pan_position_scale = 0
 
-    def cleanup(self):
+    def cleanup(self):  # pragma: no cover - unused; on_enable stops the animation
         Animation.cancel_all(self)
         Clock.unschedule(self.label_pan_animation)
 

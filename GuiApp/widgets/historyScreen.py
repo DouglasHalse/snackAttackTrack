@@ -52,7 +52,7 @@ class HistoryScreen(GridLayoutScreen):
             TopUpSummaryPopup(historyData=transaction).open()
         elif transaction.transactionType == TransactionType.GAMBLE:
             GambleSummaryPopup(historyData=transaction).open()
-        else:
+        else:  # pragma: no cover - TransactionType has no other members
             logger.debug(
                 "History entry pressed: %s (%s)",
                 transactionId,
