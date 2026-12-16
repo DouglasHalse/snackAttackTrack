@@ -53,7 +53,9 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         self.ids.spin_button.disabled = len(all_snacks) < 2
 
     def on_pre_leave(self, *args):
-        self.selected_snacks_stash = []
+        # Keep the stash while payment setup is open so the selection is restored
+        if self.manager.current != "editSystemSettingsScreen":
+            self.selected_snacks_stash = []
 
     def on_leave(self, *args):
         self.ids.wheel_widget.enable = False
@@ -204,9 +206,12 @@ class WheelOfSnacksScreen(GridLayoutScreen):
     def on_spin_started(self, *args):  # pragma: no cover - never bound or dispatched
         pass
 
+    def stash_selected_snacks(self, *args):
+        self.selected_snacks_stash = self.ids.win_table.getSelectedEntries()
+
     def on_going_to_top_up_screen(self, *args):
         self.manager.top_up_requestee = "wheelOfSnacksScreen"
-        self.selected_snacks_stash = self.ids.win_table.getSelectedEntries()
+        self.stash_selected_snacks()
 
     def onSpinButtonPressed(self, *largs):
 
@@ -227,7 +232,8 @@ class WheelOfSnacksScreen(GridLayoutScreen):
                 screen_manager=self.manager, credits_needed=credits_needed
             )
             self.insufficient_funds_popup.bind(
-                on_top_up_pressed=self.on_going_to_top_up_screen
+                on_top_up_pressed=self.on_going_to_top_up_screen,
+                on_top_up_blocked=self.stash_selected_snacks,
             )
             self.insufficient_funds_popup.open()
             return

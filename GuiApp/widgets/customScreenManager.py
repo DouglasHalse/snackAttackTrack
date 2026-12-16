@@ -233,9 +233,9 @@ class CustomScreenManager(ScreenManager):
             self.no_payment_method_popup.dismiss(animation=False)
             self.no_payment_method_popup = None
 
-        # If the user was topping up from the buy screen, clear the stashed snacks
-        if self.top_up_requestee == "buyScreen":
-            self.get_screen("buyScreen").snackStash = {}
+        # Clear stashed cart/selection from any in-flight top-up or payment setup
+        self.get_screen("buyScreen").snackStash = {}
+        self.get_screen("wheelOfSnacksScreen").selected_snacks_stash = []
 
         self.top_up_requestee = None
         if self.log_out_timer:
