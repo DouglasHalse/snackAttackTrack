@@ -49,6 +49,7 @@ async def test_added_snack_price_popup_cancel_dispatches_canceled_and_dismisses(
     ("price_text", "expected_message"),
     [
         ("abc", "Price must be a number"),
+        ("NaN", "Price must be a number"),
         ("-1.00", "Price cannot be negative"),
         ("0", "Price cannot be 0"),
     ],
@@ -137,7 +138,7 @@ async def test_credits_animation_popup_waits_before_starting(
     app_with_nothing, monkeypatch
 ):
     now = [1000.0]
-    monkeypatch.setattr(credits_animation_module, "time", lambda: now[0])
+    monkeypatch.setattr(credits_animation_module, "monotonic", lambda: now[0])
     popup = await open_popup(
         CreditsAnimationPopup(
             title="Wait",
@@ -159,7 +160,7 @@ async def test_credits_animation_popup_interpolates_credits(
     app_with_nothing, monkeypatch
 ):
     now = [1000.0]
-    monkeypatch.setattr(credits_animation_module, "time", lambda: now[0])
+    monkeypatch.setattr(credits_animation_module, "monotonic", lambda: now[0])
     popup = await open_popup(
         CreditsAnimationPopup(
             title="Interpolate",
@@ -182,7 +183,7 @@ async def test_credits_animation_popup_finishes_and_dismisses(
     app_with_nothing, monkeypatch
 ):
     now = [1000.0]
-    monkeypatch.setattr(credits_animation_module, "time", lambda: now[0])
+    monkeypatch.setattr(credits_animation_module, "monotonic", lambda: now[0])
     popup = CreditsAnimationPopup(
         title="Finish",
         creditsBefore=Credits("10.00"),

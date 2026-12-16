@@ -26,6 +26,9 @@ class AddedSnackPricePopup(ModalView):
         try:
             price = Credits(self.ids.priceInput.getText())
         except InvalidOperation:
+            price = None
+
+        if price is None or not price.is_finite():
             ErrorMessagePopup(errorMessage="Price must be a number").open()
             return
 

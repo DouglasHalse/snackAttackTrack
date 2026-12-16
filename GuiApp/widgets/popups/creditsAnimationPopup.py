@@ -1,4 +1,4 @@
-from time import time
+from time import monotonic
 
 from kivy.uix.modalview import ModalView
 from kivy.animation import AnimationTransition
@@ -17,14 +17,14 @@ class CreditsAnimationPopup(ModalView):
         self.animationStartDelay = 1.0
         self.animationTime = 2.0
         self.postAnimationTime = 1.0
-        self.timeOfStart = time() + self.animationStartDelay
+        self.timeOfStart = monotonic() + self.animationStartDelay
         self.ids["creditsLabel"].text = f"Your credits: \n{creditsBefore:.2f}"
         self.ids["titleLabel"].text = title
         # 60 FPS update
         Clock.schedule_interval(self.updateCredits, 0.01666)
 
     def updateCredits(self, dt):
-        timeElapsed = time() - self.timeOfStart
+        timeElapsed = monotonic() - self.timeOfStart
         if timeElapsed < 0:
             return
         if timeElapsed < self.animationTime:
