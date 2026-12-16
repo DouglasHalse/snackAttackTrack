@@ -22,6 +22,9 @@ qr.png
 # Application logs
 logs/
 
+# Performance benchmark output
+perf-results/
+
 # Coverage reports
 .coverage
 htmlcov/
