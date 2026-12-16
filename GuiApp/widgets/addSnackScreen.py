@@ -54,26 +54,28 @@ class AddSnackScreen(GridLayoutScreen):
         try:
             quantity = int(quantityText)
         except ValueError:
+            quantity = 0
+
+        if quantity <= 0:
+            self.ids.numberOfItemsLabel.text = "? of ?"
+            self.ids.pricePerItemLabel.text = "0.00 credits per item"
             return
 
         self.ids.numberOfItemsLabel.text = f"{quantity} of {snackName}"
 
-        totalPrice = Credits("0.00")
         try:
             totalPrice = Credits(self.ids.snackPriceInput.getText())
         except decimal.InvalidOperation:
+            self.ids.pricePerItemLabel.text = "0.00 credits per item"
             return
 
         totalPrice *= 1 + purchaseFee
-
-        if quantity == 0:
-            return
 
         pricePerItem = totalPrice / quantity
 
         self.ids.pricePerItemLabel.text = f"{pricePerItem:.2f} credits per item"
 
-    def onConfirm(self, *largs):
+    def onConfirm(self, *largs):  # pylint: disable=too-many-return-statements
         snackName = self.ids.snackNameInput.getText()
         if snackName == "":
             ErrorMessagePopup(errorMessage="Snack Name cannot be empty").open()
@@ -100,7 +102,8 @@ class AddSnackScreen(GridLayoutScreen):
         try:
             purchaseFee = float(self.ids.snackFeeInput.getText())
         except ValueError:
-            purchaseFee = 0.0
+            ErrorMessagePopup(errorMessage="Fee must be a number").open()
+            return
         if purchaseFee < 0:
             ErrorMessagePopup(errorMessage="Fee cannot be negative").open()
             return
