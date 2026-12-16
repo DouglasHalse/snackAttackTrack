@@ -1,4 +1,5 @@
 import decimal
+import math
 
 from logger import get_logger
 from widgets.GridLayoutScreen import GridLayoutScreen
@@ -46,6 +47,8 @@ class AddSnackScreen(GridLayoutScreen):
         try:
             purchaseFee = float(purchaseFeeText)
         except ValueError:
+            purchaseFee = 0.0
+        if not math.isfinite(purchaseFee):
             purchaseFee = 0.0
 
         self.ids.purchaseFeeLabel.text = f"including fee of {purchaseFee*100:.2f}%"
@@ -102,6 +105,8 @@ class AddSnackScreen(GridLayoutScreen):
         try:
             purchaseFee = float(self.ids.snackFeeInput.getText())
         except ValueError:
+            purchaseFee = None
+        if purchaseFee is None or not math.isfinite(purchaseFee):
             ErrorMessagePopup(errorMessage="Fee must be a number").open()
             return
         if purchaseFee < 0:
