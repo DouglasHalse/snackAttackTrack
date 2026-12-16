@@ -13,7 +13,6 @@ Provides:
 import os
 import platform
 import shutil
-import subprocess
 from typing import List, Optional, Tuple
 
 from logger import get_logger
@@ -39,23 +38,6 @@ class USBPermissionError(USBError):
 
 class USBDiskFullError(USBError):
     """Raised when the destination drive does not have enough space."""
-
-
-def _run_mount_cmd(cmd: List[str]) -> Optional[str]:
-    """Run a mount command via subprocess, returning stderr on failure or None on success."""
-    try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        if result.returncode == 0:
-            return None
-        return result.stderr.strip() or result.stdout.strip() or "no output"
-    except OSError as e:
-        return str(e)
 
 
 class USBManager:
