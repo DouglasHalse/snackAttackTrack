@@ -1,4 +1,5 @@
 import json
+from enum import Enum
 
 import pytest
 
@@ -139,3 +140,191 @@ def test_callback_not_invoked_for_different_setting(settings_manager):
     settings_manager.add_bool_setting(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, True)
     settings_manager.set_setting_value(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, False)
     assert not callback_called
+
+
+class SampleEnum(Enum):
+    FIRST = "first"
+    SECOND = "second"
+
+
+NON_NUMERIC_SETTINGS = (
+    SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE,
+    SettingName.PAYMENT_SWISH_NUMBER,
+    SettingName.LOG_LEVEL,
+)
+
+
+def _add_non_numeric_settings(settings_manager):
+    settings_manager.add_bool_setting(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, True)
+    settings_manager.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "0723071057")
+    settings_manager.add_enum_setting(
+        SettingName.LOG_LEVEL, SampleEnum.FIRST, SampleEnum
+    )
+
+
+def test_non_numeric_adders_omit_range_keys(settings_manager):
+    _add_non_numeric_settings(settings_manager)
+
+    for name in NON_NUMERIC_SETTINGS:
+        assert "min_value" not in settings_manager.settings[name.value]
+        assert "max_value" not in settings_manager.settings[name.value]
+
+
+def test_numeric_adders_store_range_keys(settings_manager):
+    settings_manager.add_int_setting(SettingName.DEBUG_AUTO_LOGOUT_TIMER, 5, 1, 10)
+    settings_manager.add_float_setting(SettingName.SPILL_FACTOR, 1.0, 0.0, 10.0)
+
+    int_setting = settings_manager.settings[SettingName.DEBUG_AUTO_LOGOUT_TIMER.value]
+    float_setting = settings_manager.settings[SettingName.SPILL_FACTOR.value]
+    assert int_setting["min_value"] == 1
+    assert int_setting["max_value"] == 10
+    assert float_setting["min_value"] == 0.0
+    assert float_setting["max_value"] == 10.0
+
+
+def test_save_settings_omits_range_keys_for_non_numeric(
+    settings_manager, settings_file
+):
+    _add_non_numeric_settings(settings_manager)
+    settings_manager.save_settings()
+
+    with open(settings_file, "r", encoding="utf-8") as file:
+        settings = json.load(file)
+    for name in NON_NUMERIC_SETTINGS:
+        assert "min_value" not in settings[name.value]
+        assert "max_value" not in settings[name.value]
+
+
+def test_set_non_numeric_settings_without_range_keys(settings_manager):
+    _add_non_numeric_settings(settings_manager)
+
+    settings_manager.set_setting_value(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, False)
+    settings_manager.set_setting_value(SettingName.PAYMENT_SWISH_NUMBER, "555")
+    settings_manager.set_setting_value(SettingName.LOG_LEVEL, SampleEnum.SECOND.value)
+
+    assert (
+        settings_manager.get_setting_value(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE)
+        is False
+    )
+    assert settings_manager.get_setting_value(SettingName.PAYMENT_SWISH_NUMBER) == "555"
+    assert settings_manager.get_setting_value(SettingName.LOG_LEVEL) == "second"
+
+
+def test_reset_non_numeric_settings_without_range_keys(settings_manager):
+    _add_non_numeric_settings(settings_manager)
+    settings_manager.set_setting_value(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, False)
+    settings_manager.set_setting_value(SettingName.PAYMENT_SWISH_NUMBER, "555")
+    settings_manager.set_setting_value(SettingName.LOG_LEVEL, SampleEnum.SECOND.value)
+
+    for name in NON_NUMERIC_SETTINGS:
+        settings_manager.reset_setting(name)
+
+    assert (
+        settings_manager.get_setting_value(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE)
+        is True
+    )
+    assert (
+        settings_manager.get_setting_value(SettingName.PAYMENT_SWISH_NUMBER)
+        == "0723071057"
+    )
+    assert settings_manager.get_setting_value(SettingName.LOG_LEVEL) == "first"
+
+
+def test_is_value_within_range_rejects_non_numeric(settings_manager):
+    _add_non_numeric_settings(settings_manager)
+
+    for name in NON_NUMERIC_SETTINGS:
+        with pytest.raises(ValueError):
+            settings_manager.is_value_within_range(name, 0)
+
+
+def test_save_settings_strips_legacy_range_keys_from_non_numeric(settings_file):
+    legacy_settings = {
+        SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE.value: {
+            "value": False,
+            "default_value": True,
+            "datatype": "bool",
+            "min_value": 0,
+            "max_value": 1,
+        },
+        SettingName.PAYMENT_SWISH_NUMBER.value: {
+            "value": "0723071057",
+            "default_value": "0723071057",
+            "datatype": "string",
+            "min_value": 0,
+            "max_value": 0,
+        },
+        SettingName.LOG_LEVEL.value: {
+            "value": "DEBUG",
+            "default_value": "INFO",
+            "datatype": "enum",
+            "min_value": 0,
+            "max_value": 0,
+        },
+        SettingName.SPILL_FACTOR.value: {
+            "value": 1.05,
+            "default_value": 1.05,
+            "datatype": "float",
+            "min_value": 1.0,
+            "max_value": 10.0,
+        },
+    }
+    with open(settings_file, "w", encoding="utf-8") as file:
+        json.dump(legacy_settings, file)
+
+    settings_manager = SettingsManager(settings_file)
+    settings_manager.save_settings()
+
+    with open(settings_file, "r", encoding="utf-8") as file:
+        settings = json.load(file)
+
+    bool_entry = settings[SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE.value]
+    assert bool_entry == {
+        "value": False,
+        "default_value": True,
+        "datatype": "bool",
+    }
+    string_entry = settings[SettingName.PAYMENT_SWISH_NUMBER.value]
+    assert string_entry == {
+        "value": "0723071057",
+        "default_value": "0723071057",
+        "datatype": "string",
+    }
+    enum_entry = settings[SettingName.LOG_LEVEL.value]
+    assert enum_entry == {
+        "value": "DEBUG",
+        "default_value": "INFO",
+        "datatype": "enum",
+    }
+    float_entry = settings[SettingName.SPILL_FACTOR.value]
+    assert float_entry["min_value"] == 1.0
+    assert float_entry["max_value"] == 10.0
+
+
+def test_set_setting_value_self_heals_legacy_non_numeric_entry(settings_file):
+    legacy_settings = {
+        SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE.value: {
+            "value": True,
+            "default_value": True,
+            "datatype": "bool",
+            "min_value": 0,
+            "max_value": 1,
+        },
+    }
+    with open(settings_file, "w", encoding="utf-8") as file:
+        json.dump(legacy_settings, file)
+
+    settings_manager = SettingsManager(settings_file)
+    settings_manager.set_setting_value(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, False)
+
+    assert (
+        settings_manager.get_setting_value(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE)
+        is False
+    )
+    with open(settings_file, "r", encoding="utf-8") as file:
+        saved = json.load(file)
+    assert saved[SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE.value] == {
+        "value": False,
+        "default_value": True,
+        "datatype": "bool",
+    }
