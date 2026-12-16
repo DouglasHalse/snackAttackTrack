@@ -49,22 +49,25 @@ class SettingsManager:
         settingName: SettingName,
         default_value,
         datatype: SettingDataType,
-        min_value,
-        max_value,
+        min_value=None,
+        max_value=None,
     ):
         if settingName.value not in self.settings:
-            self.settings[settingName.value] = {
+            setting = {
                 "value": default_value,
                 "default_value": default_value,
                 "datatype": datatype.value,
-                "min_value": min_value,
-                "max_value": max_value,
             }
+            if min_value is not None:
+                setting["min_value"] = min_value
+            if max_value is not None:
+                setting["max_value"] = max_value
+            self.settings[settingName.value] = setting
 
     def add_bool_setting(self, settingName: SettingName, default: bool):
         if not isinstance(default, bool):
             raise ValueError(f"Default for '{settingName.value}' must be a bool")
-        self._add_setting(settingName, default, SettingDataType.BOOL, 0, 1)
+        self._add_setting(settingName, default, SettingDataType.BOOL)
 
     def add_float_setting(
         self,
@@ -91,7 +94,7 @@ class SettingsManager:
     def add_string_setting(self, settingName: SettingName, default: str):
         if not isinstance(default, str):
             raise ValueError(f"Default for '{settingName.value}' must be a string")
-        self._add_setting(settingName, default, SettingDataType.STRING, 0, 0)
+        self._add_setting(settingName, default, SettingDataType.STRING)
 
     def add_enum_setting(self, settingName: SettingName, default, enum_type):
         if not isinstance(default, enum_type):
@@ -99,27 +102,32 @@ class SettingsManager:
                 f"Default for '{settingName.value}' must be a member of "
                 f"{enum_type.__name__}"
             )
-        self._add_setting(settingName, default.value, SettingDataType.ENUM, 0, 0)
+        self._add_setting(settingName, default.value, SettingDataType.ENUM)
 
     def get_setting_value(self, settingName: SettingName):
         return self.settings[settingName.value]["value"]
 
     def is_value_within_range(self, settingName: SettingName, value):
-        return (
-            self.settings[settingName.value]["min_value"]
-            <= value
-            <= self.settings[settingName.value]["max_value"]
-        )
+        setting = self.settings[settingName.value]
+        if setting["datatype"] not in (
+            SettingDataType.INT.value,
+            SettingDataType.FLOAT.value,
+        ):
+            raise ValueError(
+                "Range check is only supported for numeric settings, "
+                f"'{settingName.value}' is {setting['datatype']}"
+            )
+        return setting["min_value"] <= value <= setting["max_value"]
 
     def set_setting_value(self, settingName: SettingName, value):
         if settingName.value in self.settings:
             old_value = self.settings[settingName.value].get("value", None)
             setting = self.settings[settingName.value]
             datatype = setting["datatype"]
-            min_value = setting["min_value"]
-            max_value = setting["max_value"]
 
             if datatype == SettingDataType.INT.value:
+                min_value = setting["min_value"]
+                max_value = setting["max_value"]
                 if not isinstance(value, int):
                     raise ValueError(
                         f"Value for {get_presentable_setting_name(settingName)} must be an integer"
@@ -129,6 +137,8 @@ class SettingsManager:
                         f"Value for {get_presentable_setting_name(settingName)} must be between {min_value} and {max_value}"
                     )
             elif datatype == SettingDataType.FLOAT.value:
+                min_value = setting["min_value"]
+                max_value = setting["max_value"]
                 if not isinstance(value, (float, int)):
                     raise ValueError(
                         f"Value for {get_presentable_setting_name(settingName)} must be a float"
@@ -168,6 +178,14 @@ class SettingsManager:
             self.settings = {}
 
     def save_settings(self):
+        numeric_datatypes = (
+            SettingDataType.INT.value,
+            SettingDataType.FLOAT.value,
+        )
+        for setting in self.settings.values():
+            if setting.get("datatype") not in numeric_datatypes:
+                setting.pop("min_value", None)
+                setting.pop("max_value", None)
         with open(self.file_path, "w", encoding="utf-8") as file:
             json.dump(self.settings, file, indent=4)
 
