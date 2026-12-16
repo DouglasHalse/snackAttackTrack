@@ -1,6 +1,15 @@
 import pytest
+from kivy.core.window import Window
 
 from app_types import Credits
+from tests.helpers import wait_for
+from widgets.popups.errorMessagePopup import ErrorMessagePopup
+
+
+def find_popup(popup_class):
+    return next(
+        (child for child in Window.children if isinstance(child, popup_class)), None
+    )
 
 
 @pytest.mark.asyncio
@@ -244,6 +253,113 @@ async def test_try_add_zero_quantity(app_on_add_snack_screen):
     ]
 
     assert snack_ids_before_adding == snack_ids_after_adding
+
+
+@pytest.mark.asyncio
+async def test_update_text_non_numeric_fee_defaults_to_zero(
+    app_on_add_snack_screen,
+):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("15.00")
+    screen.ids.snackFeeInput.setText("not a number")
+
+    assert screen.ids.purchaseFeeLabel.text == "including fee of 0.00%"
+    assert screen.ids.numberOfItemsLabel.text == "10 of Chips"
+    assert screen.ids.pricePerItemLabel.text == "1.50 credits per item"
+
+
+@pytest.mark.asyncio
+async def test_try_add_non_integer_quantity(app_on_add_snack_screen):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+    snack_ids_before_adding = [
+        snack.snackId
+        for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
+    ]
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackQuantityInput.setText("ten")
+    screen.ids.snackPriceInput.setText("15.00")
+    screen.ids.snackFeeInput.setText("0.05")
+    screen.ids.confirmButton.dispatch("on_release")
+
+    await wait_for(
+        lambda: find_popup(ErrorMessagePopup) is not None,
+        message="error popup did not open",
+    )
+    popup = find_popup(ErrorMessagePopup)
+    assert popup.ids.errorMessagePopupLabel.text == "Quantity must be a number"
+    popup.dismiss(animation=False)
+
+    assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
+    snack_ids_after_adding = [
+        snack.snackId
+        for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
+    ]
+    assert snack_ids_before_adding == snack_ids_after_adding
+
+
+@pytest.mark.asyncio
+async def test_try_add_non_numeric_price(app_on_add_snack_screen):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+    snack_ids_before_adding = [
+        snack.snackId
+        for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
+    ]
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("abc")
+    screen.ids.snackFeeInput.setText("0.05")
+    screen.ids.confirmButton.dispatch("on_release")
+
+    await wait_for(
+        lambda: find_popup(ErrorMessagePopup) is not None,
+        message="error popup did not open",
+    )
+    popup = find_popup(ErrorMessagePopup)
+    assert popup.ids.errorMessagePopupLabel.text == "Price must be a valid number"
+    popup.dismiss(animation=False)
+
+    assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
+    snack_ids_after_adding = [
+        snack.snackId
+        for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
+    ]
+    assert snack_ids_before_adding == snack_ids_after_adding
+
+
+@pytest.mark.asyncio
+async def test_try_add_non_numeric_fee_defaults_to_zero(app_on_add_snack_screen):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+    snack_ids_before_adding = [
+        snack.snackId
+        for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
+    ]
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("15.00")
+    screen.ids.snackFeeInput.setText("abc")
+    screen.ids.confirmButton.dispatch("on_release")
+
+    assert app_on_add_snack_screen.screenManager.current == "editSnacksScreen"
+
+    snack_ids_after_adding = [
+        snack.snackId
+        for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
+    ]
+    new_snacks = [
+        snack_id
+        for snack_id in snack_ids_after_adding
+        if snack_id not in snack_ids_before_adding
+    ]
+    assert len(new_snacks) == 1
+
+    added_snack = app_on_add_snack_screen.screenManager.database.getSnack(new_snacks[0])
+    assert added_snack.pricePerItem == Credits("15.00") / 10
 
 
 @pytest.mark.asyncio
