@@ -10,6 +10,9 @@ import logging
 import os
 import re
 import sys
+import types
+
+import pytest
 
 from logger import MillisecondFormatter
 
@@ -77,6 +80,29 @@ class TestSetup:
             r",\d{3}", formatted
         ), f"Expected milliseconds in formatted time, got: {formatted}"
 
+    @pytest.mark.xfail(
+        reason="logger.MillisecondFormatter.formatTime formats float msecs with :03d",
+        raises=ValueError,
+        strict=True,
+    )
+    def test_millisecond_formatter_without_datefmt(self):
+        """MillisecondFormatter should use its own timestamp format by default."""
+        fmt = MillisecondFormatter("%(asctime)s")
+        record = logging.LogRecord(
+            name="test",
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=1,
+            msg="test",
+            args=(),
+            exc_info=None,
+        )
+        record.created = 1234567890.123
+        formatted = fmt.format(record)
+        assert re.fullmatch(
+            r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},123", formatted
+        ), f"Expected default timestamp format with milliseconds, got: {formatted}"
+
     def test_setup_idempotent(self, log_dir):
         """Calling setup_logging twice should not duplicate handlers."""
         app_logger.setup_logging(logging.INFO)
@@ -124,6 +150,108 @@ class TestCrashCapture:
         assert "ValueError" in content
         assert "traceback test" in content
 
+    def test_excepthook_logging_failure_still_calls_default_hook(self, monkeypatch):
+        """A failing logger must not stop the default excepthook from running."""
+        fallback_calls = []
+
+        class BrokenLogger:
+            def critical(self, *args, **kwargs):
+                raise RuntimeError("logging failed")
+
+        monkeypatch.setattr(app_logger, "get_logger", lambda name: BrokenLogger())
+        monkeypatch.setattr(
+            sys, "__excepthook__", lambda *args: fallback_calls.append(args)
+        )
+
+        error = ValueError("crash")
+        app_logger._crash_excepthook(ValueError, error, None)
+
+        assert fallback_calls == [(ValueError, error, None)]
+
+    def test_unraisablehook_logs_critical(
+        self, log_dir, configured_logger, monkeypatch
+    ):
+        """Unraisable exceptions should be logged with their traceback."""
+        fallback_calls = []
+        monkeypatch.setattr(
+            sys,
+            "__unraisablehook__",
+            fallback_calls.append,
+        )
+        exc_info = None
+        try:
+            raise RuntimeError("unraisable crash")
+        except RuntimeError:
+            exc_info = sys.exc_info()
+
+        unraisable = types.SimpleNamespace(
+            exc_type=exc_info[0],
+            exc_value=exc_info[1],
+            exc_traceback=exc_info[2],
+            object="some object",
+            err_msg="Exception ignored in: some object",
+        )
+        app_logger._crash_unraisablehook(unraisable)
+
+        log_file = os.path.join(log_dir, "snackattack.log")
+        with open(log_file, encoding="utf-8") as f:
+            content = f.read()
+        assert "CRITICAL" in content
+        assert "UNHANDLED" in content
+        assert "Unraisable exception in some object" in content
+        assert "RuntimeError: unraisable crash" in content
+        assert fallback_calls == [unraisable]
+
+    def test_unraisablehook_without_exception_type_is_not_logged(
+        self, log_dir, configured_logger, monkeypatch
+    ):
+        """Unraisable records without an exc_type must not be logged."""
+        fallback_calls = []
+        monkeypatch.setattr(
+            sys,
+            "__unraisablehook__",
+            fallback_calls.append,
+        )
+        unraisable = types.SimpleNamespace(
+            exc_type=None, exc_value=None, exc_traceback=None, object=None, err_msg=""
+        )
+
+        app_logger._crash_unraisablehook(unraisable)
+
+        log_file = os.path.join(log_dir, "snackattack.log")
+        with open(log_file, encoding="utf-8") as f:
+            content = f.read()
+        assert "Unraisable exception" not in content
+        assert "CRITICAL" not in content
+        assert fallback_calls == [unraisable]
+
+    def test_unraisablehook_logging_failure_still_calls_default_hook(self, monkeypatch):
+        """A failing logger must not stop the default unraisablehook."""
+        fallback_calls = []
+
+        class BrokenLogger:
+            def critical(self, *args, **kwargs):
+                raise RuntimeError("logging failed")
+
+        monkeypatch.setattr(app_logger, "get_logger", lambda name: BrokenLogger())
+        monkeypatch.setattr(
+            sys,
+            "__unraisablehook__",
+            fallback_calls.append,
+        )
+        error = ValueError("crash")
+        unraisable = types.SimpleNamespace(
+            exc_type=ValueError,
+            exc_value=error,
+            exc_traceback=None,
+            object="some object",
+            err_msg="Exception ignored in: some object",
+        )
+
+        app_logger._crash_unraisablehook(unraisable)
+
+        assert fallback_calls == [unraisable]
+
 
 # --- Phase 3: Log collection ---
 
@@ -169,3 +297,19 @@ class TestLogCollection:
         # Don't call setup_logging so no files exist
         result = app_logger.collect_all_logs()
         assert "No log files found" in result or result == ""
+
+    def test_collect_all_logs_reports_unreadable_file(self, log_dir, monkeypatch):
+        """A log file that cannot be read should be replaced by an error section."""
+        good_log = os.path.join(log_dir, "snackattack.log")
+        with open(good_log, "w", encoding="utf-8") as f:
+            f.write("good line\n")
+        missing_log = os.path.join(log_dir, "snackattack.log.1")
+        monkeypatch.setattr(
+            app_logger, "get_all_log_file_paths", lambda: [good_log, missing_log]
+        )
+
+        result = app_logger.collect_all_logs()
+
+        assert "===== snackattack.log =====\ngood line\n" in result
+        assert "===== snackattack.log.1 =====\n[Error reading file: " in result
+        assert "[Errno 2]" in result
