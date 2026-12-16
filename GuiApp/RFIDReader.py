@@ -53,7 +53,10 @@ else:
     try:
         from mfrc522 import SimpleMFRC522
         from RPi import GPIO
-    except ImportError:
+    except (ImportError, RuntimeError, OSError):
+        # RPi.GPIO raises RuntimeError on non-Raspberry-Pi Linux and its native
+        # library or GPIO device setup can raise OSError; other exceptions are
+        # programming errors and must not be swallowed.
         logger.warning("RFID hardware libraries not available; using mock devices")
         SimpleMFRC522, GPIO = _mock_mfrc_devices()
 
@@ -90,8 +93,8 @@ class RFIDReader:
         self.callback = callback_function
 
         def reader_task():
-            reader = SimpleMFRC522()
             try:
+                reader = SimpleMFRC522()
                 while not self.running.is_set():
                     card_id = reader.read_id_no_block()
                     if card_id is not None and not isinstance(card_id, str):
@@ -116,10 +119,16 @@ class RFIDReader:
         logger.info("RFID reader thread starting...")
         self.clearLastReadId()
         self.running.clear()
-        self.reader_thread = threading.Thread(
-            target=reader_task, daemon=True, name="RFID reader thread"
-        )
-        self.reader_thread.start()
+        thread_started = False
+        try:
+            self.reader_thread = threading.Thread(
+                target=reader_task, daemon=True, name="RFID reader thread"
+            )
+            self.reader_thread.start()
+            thread_started = True
+        finally:
+            if not thread_started and platform.system() != "Windows":
+                GPIO.cleanup()
         logger.info("RFID reader thread started")
 
     def stop(self):
