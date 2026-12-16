@@ -24,6 +24,7 @@ class BuyScreen(GridLayoutScreen):
         super().__init__(**kwargs)
         self.snackDict = {}
         self.snackStash = {}
+        self._snack_data = {}
         self.ids.header.bind(on_back_button_pressed=self.on_back_button_pressed)
         self.insufficient_funds_popup = None
 
@@ -87,7 +88,7 @@ class BuyScreen(GridLayoutScreen):
         )
 
     def updateSnackInLists(self, snackId: int):
-        snackData = self.manager.database.getSnack(snackId)
+        snackData = self._get_snack_data(snackId)
 
         if self.snackDict[snackId][ItemLocation.INVENTORY] == 0:
             self.ids.inventoryTable.removeEntry(entryIdentifier=snackId)
@@ -146,40 +147,55 @@ class BuyScreen(GridLayoutScreen):
                 snacks_to_reorder=snacks, snack_guide_list=mostPurchasedSnacks
             )
 
+        self._snack_data = {snack.snackId: snack for snack in snacks}
+        entries = []
         for snack in snacks:
             self.snackDict[snack.snackId] = {
                 ItemLocation.INVENTORY: snack.quantity,
                 ItemLocation.SHOPPINGCART: 0,
             }
-
-        self.ids.inventoryTable.clearEntries()
-        self.ids.shoppingCartTable.clearEntries()
-
-        for snackDictEntry in self.snackDict.items():
-            snackId = snackDictEntry[0]
-            snack = self.manager.database.getSnack(snackId)
-            snacksInInventory = snackDictEntry[1][ItemLocation.INVENTORY]
-
-            self.ids.inventoryTable.addEntry(
-                entryContents=[
-                    snack.snackName,
-                    str(snacksInInventory),
-                    f"{snack.pricePerItem:.2f}",
-                ],
-                entryIdentifier=snackId,
+            entries.append(
+                (
+                    [
+                        snack.snackName,
+                        str(snack.quantity),
+                        f"{snack.pricePerItem:.2f}",
+                    ],
+                    snack.snackId,
+                )
             )
+
+        inventoryTable = self.ids.inventoryTable
+        self._set_table_entries(inventoryTable, entries)
+        self._set_table_entries(self.ids.shoppingCartTable, [])
 
         if self.snackStash:
             self.pop_snack_stash()
 
+    def _get_snack_data(self, snackId: int):
+        snackData = self._snack_data.get(snackId)
+        if snackData is None:
+            snackData = self.manager.database.getSnack(snackId)
+        return snackData
+
+    def _set_table_entries(self, table, entries):
+        table.ids["rw"].data = [
+            {
+                "clickableTable": table,
+                "entryContents": contents,
+                "columnProportions": table.columnProportions,
+                "entryIdentifier": identifier,
+                "selected": True,
+            }
+            for contents, identifier in entries
+        ]
+        table.ids["rw"].scroll_y = 1.0
+
     def updateTotalPrice(self):
         totalPrice = Credits("0.00")
-        for snackDictEntry in self.snackDict.items():
-            snackId = snackDictEntry[0]
-            snack = self.manager.database.getSnack(snackId)
-            snackPrice = snack.pricePerItem
-            snackInShoppingCart = snackDictEntry[1][ItemLocation.SHOPPINGCART]
-            totalPrice += snackPrice * snackInShoppingCart
+        for snackId, locations in self.snackDict.items():
+            snack = self._get_snack_data(snackId)
+            totalPrice += snack.pricePerItem * locations[ItemLocation.SHOPPINGCART]
         self.ids["totalPriceLabel"].text = f"Total price: {totalPrice:.2f} credits"
 
     def isShoppingCartEmpty(self):
