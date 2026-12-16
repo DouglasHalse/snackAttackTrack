@@ -384,6 +384,118 @@ class TestIsPaymentMethodReady:
         sm.set_setting_value(SettingName.PAYMENT_SWISH_NUMBER, "1234567890")
         assert sm.is_payment_method_ready() is True
 
+    def test_legacy_placeholder_is_treated_as_unconfigured(self, settings_file):
+        legacy_settings = {
+            SettingName.PAYMENT_SWISH_NUMBER.value: {
+                "value": "0723071057",
+                "default_value": "0723071057",
+                "datatype": "string",
+                "min_value": 0,
+                "max_value": 0,
+            }
+        }
+        settings_file.write_text(json.dumps(legacy_settings), encoding="utf-8")
+
+        sm = SettingsManager(settings_file)
+        sm.add_enum_setting(
+            SettingName.PAYMENT_METHOD, PaymentMethodType.SWISH, PaymentMethodType
+        )
+        sm.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "")
+
+        assert sm.get_setting_value(SettingName.PAYMENT_SWISH_NUMBER) == ""
+        assert (
+            sm.settings[SettingName.PAYMENT_SWISH_NUMBER.value]["default_value"] == ""
+        )
+        assert sm.is_payment_method_ready() is False
+
+    def test_legacy_placeholder_migration_preserves_other_settings(self, settings_file):
+        legacy_settings = {
+            SettingName.PAYMENT_SWISH_NUMBER.value: {
+                "value": "0723071057",
+                "default_value": "0723071057",
+                "datatype": "string",
+                "min_value": 0,
+                "max_value": 0,
+            },
+            SettingName.SPILL_FACTOR.value: {
+                "value": 2.5,
+                "default_value": 1.05,
+                "datatype": "float",
+                "min_value": 1.0,
+                "max_value": 10.0,
+            },
+        }
+        settings_file.write_text(json.dumps(legacy_settings), encoding="utf-8")
+
+        sm = SettingsManager(settings_file)
+        sm.add_float_setting(SettingName.SPILL_FACTOR, 1.05, 1.0, 10.0)
+        sm.add_enum_setting(
+            SettingName.PAYMENT_METHOD, PaymentMethodType.SWISH, PaymentMethodType
+        )
+        sm.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "")
+
+        assert sm.get_setting_value(SettingName.SPILL_FACTOR) == 2.5
+        assert sm.is_payment_method_ready() is False
+
+    def test_custom_saved_number_with_legacy_default_is_ready_and_preserved(
+        self, settings_file
+    ):
+        legacy_settings = {
+            SettingName.PAYMENT_SWISH_NUMBER.value: {
+                "value": "0700000000",
+                "default_value": "0723071057",
+                "datatype": "string",
+                "min_value": 0,
+                "max_value": 0,
+            }
+        }
+        settings_file.write_text(json.dumps(legacy_settings), encoding="utf-8")
+
+        sm = SettingsManager(settings_file)
+        sm.add_enum_setting(
+            SettingName.PAYMENT_METHOD, PaymentMethodType.SWISH, PaymentMethodType
+        )
+        sm.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "")
+
+        assert sm.get_setting_value(SettingName.PAYMENT_SWISH_NUMBER) == "0700000000"
+        assert (
+            sm.settings[SettingName.PAYMENT_SWISH_NUMBER.value]["default_value"] == ""
+        )
+        assert sm.is_payment_method_ready() is True
+
+    def test_custom_saved_placeholder_number_stays_ready(self, settings_file):
+        settings_file.write_text(
+            json.dumps(
+                {
+                    SettingName.PAYMENT_SWISH_NUMBER.value: {
+                        "value": "0723071057",
+                        "default_value": "",
+                        "datatype": "string",
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        sm = SettingsManager(settings_file)
+        sm.add_enum_setting(
+            SettingName.PAYMENT_METHOD, PaymentMethodType.SWISH, PaymentMethodType
+        )
+        sm.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "")
+
+        assert sm.get_setting_value(SettingName.PAYMENT_SWISH_NUMBER) == "0723071057"
+        assert sm.is_payment_method_ready() is True
+
+    def test_new_empty_default_is_unconfigured(self, settings_file):
+        sm = SettingsManager(settings_file)
+        sm.add_enum_setting(
+            SettingName.PAYMENT_METHOD, PaymentMethodType.SWISH, PaymentMethodType
+        )
+        sm.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "")
+
+        assert sm.get_setting_value(SettingName.PAYMENT_SWISH_NUMBER) == ""
+        assert sm.is_payment_method_ready() is False
+
     def test_swish_without_number(self, settings_manager_with_payment_methods):
         sm = settings_manager_with_payment_methods
         sm.set_setting_value(SettingName.PAYMENT_SWISH_NUMBER, "")

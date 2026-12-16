@@ -53,6 +53,9 @@ class SettingDataType(Enum):
     ENUM = "enum"
 
 
+LEGACY_PAYMENT_SWISH_PLACEHOLDER = "0723071057"
+
+
 class SettingsManager:
     def __init__(self, file_path):
         self.file_path = file_path
@@ -82,8 +85,20 @@ class SettingsManager:
             if allowed_values is not None:
                 setting["allowed_values"] = allowed_values
             self.settings[settingName.value] = setting
-        elif allowed_values is not None:
-            self.settings[settingName.value]["allowed_values"] = allowed_values
+        else:
+            if settingName == SettingName.PAYMENT_SWISH_NUMBER:
+                self._migrate_legacy_swish_placeholder(
+                    self.settings[settingName.value], default_value
+                )
+            if allowed_values is not None:
+                self.settings[settingName.value]["allowed_values"] = allowed_values
+
+    def _migrate_legacy_swish_placeholder(self, setting, default_value):
+        if setting.get("default_value") != LEGACY_PAYMENT_SWISH_PLACEHOLDER:
+            return
+        setting["default_value"] = default_value
+        if setting.get("value") == LEGACY_PAYMENT_SWISH_PLACEHOLDER:
+            setting["value"] = default_value
 
     def add_bool_setting(self, settingName: SettingName, default: bool):
         if not isinstance(default, bool):

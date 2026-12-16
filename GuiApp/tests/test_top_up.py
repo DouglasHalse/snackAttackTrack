@@ -1,4 +1,6 @@
 # pylint: disable=protected-access
+import json
+
 import pytest
 from kivy.core.window import Window
 
@@ -775,6 +777,60 @@ async def test_no_payment_method_popup_blocks_top_up(app_with_only_users):
         message="popup was not shown again on top-up attempt",
     )
     popup.dismiss(animation=False)
+    await wait_for(lambda: screen_manager.no_payment_method_popup is None)
+
+
+@pytest.mark.asyncio
+async def test_legacy_swish_placeholder_shows_popup_and_blocks_top_up(
+    app_with_only_users, tmp_path, monkeypatch
+):
+    legacy_file = tmp_path / "legacy_settings.json"
+    legacy_number = "0723071057"
+    legacy_file.write_text(
+        json.dumps(
+            {
+                SettingName.PAYMENT_SWISH_NUMBER.value: {
+                    "value": legacy_number,
+                    "default_value": legacy_number,
+                    "datatype": "string",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    legacy_settings = app_with_only_users.create_settings_manager(str(legacy_file))
+    monkeypatch.setattr(
+        app_with_only_users.screenManager, "settingsManager", legacy_settings
+    )
+    assert legacy_settings.is_payment_method_ready() is False
+
+    app_with_only_users.screenManager.RFIDReader.triggerFakeRead(card_id="123456789")
+    await wait_for(
+        lambda: app_with_only_users.screenManager.current == "mainUserPage"
+        and app_with_only_users.screenManager.no_payment_method_popup is not None,
+        message="no payment method popup did not open on login with legacy settings",
+    )
+    popup = app_with_only_users.screenManager.no_payment_method_popup
+    await wait_for(
+        lambda: popup in _no_payment_method_popups(),
+        message="no payment method popup was not attached to the window",
+    )
+    popup.ids.cancelButton.dispatch("on_release")
+    await wait_for(
+        lambda: app_with_only_users.screenManager.no_payment_method_popup is None
+    )
+    await wait_for(lambda: not _no_payment_method_popups())
+
+    screen_manager = app_with_only_users.screenManager
+    screen_manager.current_screen.ids.topUpOption.dispatch("on_release")
+    assert screen_manager.current == "mainUserPage"
+    top_up_popup = screen_manager.no_payment_method_popup
+    assert top_up_popup is not None
+    await wait_for(
+        lambda: top_up_popup in _no_payment_method_popups(),
+        message="legacy placeholder did not block top-up with the popup",
+    )
+    top_up_popup.dismiss(animation=False)
     await wait_for(lambda: screen_manager.no_payment_method_popup is None)
 
 
