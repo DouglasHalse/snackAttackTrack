@@ -1,4 +1,6 @@
+import gc
 import json
+import weakref
 from enum import Enum
 
 import pytest
@@ -164,6 +166,78 @@ def test_callback_not_invoked_for_different_setting(settings_manager):
     settings_manager.add_bool_setting(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, True)
     settings_manager.set_setting_value(SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, False)
     assert not callback_called
+
+
+def test_multiple_callbacks_for_same_setting_are_all_notified(settings_manager):
+    settings_manager.add_float_setting(SettingName.SPILL_FACTOR, 1.0, 0.0, 10.0)
+    first_values = []
+    second_values = []
+    settings_manager.register_on_setting_change_callback(
+        SettingName.SPILL_FACTOR, first_values.append
+    )
+    settings_manager.register_on_setting_change_callback(
+        SettingName.SPILL_FACTOR, second_values.append
+    )
+
+    settings_manager.set_setting_value(SettingName.SPILL_FACTOR, 2.0)
+
+    assert first_values == [2.0]
+    assert second_values == [2.0]
+
+
+def test_register_on_setting_change_callback_deduplicates_bound_method(
+    settings_manager,
+):
+    settings_manager.add_float_setting(SettingName.SPILL_FACTOR, 1.0, 0.0, 10.0)
+
+    class Listener:
+        def __init__(self):
+            self.values = []
+
+        def on_change(self, value):
+            self.values.append(value)
+
+    listener = Listener()
+    settings_manager.register_on_setting_change_callback(
+        SettingName.SPILL_FACTOR, listener.on_change
+    )
+    settings_manager.register_on_setting_change_callback(
+        SettingName.SPILL_FACTOR, listener.on_change
+    )
+
+    settings_manager.set_setting_value(SettingName.SPILL_FACTOR, 2.0)
+
+    assert listener.values == [2.0]
+
+
+def test_bound_method_callbacks_are_weak_and_pruned(settings_manager):
+    settings_manager.add_float_setting(SettingName.SPILL_FACTOR, 1.0, 0.0, 10.0)
+
+    class Listener:
+        def __init__(self):
+            self.values = []
+
+        def on_change(self, value):
+            self.values.append(value)
+
+    listener = Listener()
+    listener_ref = weakref.ref(listener)
+    settings_manager.register_on_setting_change_callback(
+        SettingName.SPILL_FACTOR, listener.on_change
+    )
+    settings_manager.set_setting_value(SettingName.SPILL_FACTOR, 2.0)
+    assert listener.values == [2.0]
+
+    del listener
+    gc.collect()
+
+    assert listener_ref() is None
+    settings_manager.set_setting_value(SettingName.SPILL_FACTOR, 3.0)
+    settings_manager.register_on_setting_change_callback(
+        SettingName.SPILL_FACTOR, lambda value: None
+    )
+
+    assert len(settings_manager.callbacks[SettingName.SPILL_FACTOR.value]) == 1
 
 
 class SampleEnum(Enum):

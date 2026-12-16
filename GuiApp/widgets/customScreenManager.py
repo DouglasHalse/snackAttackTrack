@@ -111,20 +111,29 @@ class CustomScreenManager(ScreenManager):
             SettingName.DEBUG_AUTO_LOGOUT_TIMER,
             self._on_debug_timer_setting_changed,
         )
+        self.settingsManager.register_on_setting_change_callback(
+            SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE,
+            self._on_auto_logout_setting_changed,
+        )
 
-    def _reset_idle_timer(self):
-        """Cancel any existing timer and schedule a new auto-logout.
-
-        The previous timer is cancelled before reading settings, so a
-        settings failure cannot leave a stale timer running; failures are
-        logged instead of silently swallowed.
-        """
-        if not self._currentPatron:
-            return
+    def _cancel_idle_timer(self):
+        """Cancel any scheduled auto-logout and stop the debug countdown."""
         if self.log_out_timer:
             self.log_out_timer.cancel()
             self.log_out_timer = None
         self._logout_deadline = 0
+        self._stop_debug_display()
+
+    def _reset_idle_timer(self):
+        """Cancel any existing timer and schedule a new auto-logout.
+
+        The previous timer and countdown are stopped before reading settings,
+        so a disabled setting or settings failure cannot leave them running;
+        failures are logged instead of silently swallowed.
+        """
+        if not self._currentPatron:
+            return
+        self._cancel_idle_timer()
         try:
             if not self.settingsManager.get_setting_value(
                 settingName=SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE
@@ -148,9 +157,7 @@ class CustomScreenManager(ScreenManager):
 
     def _start_debug_display(self):
         """Start the display-only countdown interval if debug setting is enabled."""
-        if self._idle_display_event:
-            self._idle_display_event.cancel()
-            self._idle_display_event = None
+        self._stop_debug_display()
         if (
             self.settingsManager.get_setting_value(
                 settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER
@@ -189,6 +196,13 @@ class CustomScreenManager(ScreenManager):
             self._start_debug_display()
         elif not value:
             self._stop_debug_display()
+
+    def _on_auto_logout_setting_changed(self, value):
+        """React immediately when the auto-logout setting is toggled."""
+        if value and self._currentPatron:
+            self._reset_idle_timer()
+        elif not value:
+            self._cancel_idle_timer()
 
     def login(self, patronId):
         patron = self.database.getPatronData(patronID=patronId)
@@ -238,11 +252,7 @@ class CustomScreenManager(ScreenManager):
         self.get_screen("wheelOfSnacksScreen").selected_snacks_stash = []
 
         self.top_up_requestee = None
-        if self.log_out_timer:
-            self.log_out_timer.cancel()
-            self.log_out_timer = None
-        self._logout_deadline = 0
-        self._stop_debug_display()
+        self._cancel_idle_timer()
 
     def getCurrentPatron(self) -> UserData:
         return self._currentPatron

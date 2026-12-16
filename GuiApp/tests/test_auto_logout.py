@@ -12,8 +12,10 @@ This test verifies that:
 # pylint: disable=protected-access
 
 import pytest
+from kivy.clock import Clock
 
 from tests.helpers import wait_for_screen
+from widgets.settingsManager import SettingName
 
 
 @pytest.mark.asyncio
@@ -176,3 +178,48 @@ async def test_on_activity_survives_exceptions(app_with_only_users):
     assert timer_before is not timer_after, "_reset_idle_timer should reset timer"
     assert timer_after is not None
     print("  ✅ _reset_idle_timer resets timer cleanly")
+
+
+@pytest.mark.asyncio
+async def test_disabling_auto_logout_cancels_timer_and_debug_countdown(
+    app_with_only_users,
+):
+    """Disabling auto-logout while logged in stops the timer and countdown."""
+
+    app = app_with_only_users
+    settings_manager = app.screenManager.settingsManager
+    settings_manager.set_setting_value(
+        settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER, value=True
+    )
+
+    assert app.screenManager.current == "splashScreen"
+    app.screenManager.current_screen.onPressed()
+    assert app.screenManager.current == "loginScreen"
+
+    users = [
+        c
+        for c in app.screenManager.current_screen.ids[
+            "LoginScreenUserGridLayout"
+        ].children
+        if hasattr(c, "first_name")
+    ]
+    target = [u for u in users if u.first_name == "User3FirstName"]
+    target[0].ids.clickableLayout.dispatch("on_release")
+    await wait_for_screen(app.screenManager, "mainUserPage")
+
+    timer = app.screenManager.log_out_timer
+    debug_event = app.screenManager._idle_display_event
+    assert timer is not None
+    assert debug_event is not None
+
+    settings_manager.set_setting_value(
+        settingName=SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, value=False
+    )
+
+    assert app.screenManager.log_out_timer is None
+    assert timer not in Clock.get_events()
+    assert app.screenManager._idle_display_event is None
+    assert debug_event not in Clock.get_events()
+    assert app.screenManager._logout_deadline == 0
+    assert app.screenManager.idle_timer_remaining == 0
+    assert app.screenManager.getCurrentPatron() is not None
