@@ -1,8 +1,9 @@
-import os
-import tempfile
+import hashlib
 from datetime import datetime
+from types import SimpleNamespace
 
 from app_types import UserData, Credits
+from kivy.graphics.texture import Texture
 from logger import get_logger
 from qrcode import make as makeQRCode
 from widgets.GridLayoutScreen import GridLayoutScreen
@@ -18,6 +19,7 @@ class TopUpPaymentScreen(GridLayoutScreen):
         super().__init__(**kwargs)
         self.userData: UserData = None
         self.amount_to_be_payed: Credits = None
+        self._qrCode = None
         self.ids.header.bind(on_back_button_pressed=self.on_back)
 
     def on_back(self, _):
@@ -34,13 +36,12 @@ class TopUpPaymentScreen(GridLayoutScreen):
         swishNumber = self.manager.settingsManager.get_setting_value(
             settingName=SettingName.PAYMENT_SWISH_NUMBER
         )
-        qr_path = self.createQrCode(
+        self.updateQrCode(
             amount=self.amount_to_be_payed,
             name=self.userData.firstName,
             swishNumber=swishNumber,
         )
-        self.ids["qrCodeImage"].source = qr_path
-        self.ids["qrCodeImage"].reload()
+        self.verifyQrCode()
         return super().on_pre_enter(*args)
 
     def onConfirm(self, *largs):
@@ -78,12 +79,62 @@ class TopUpPaymentScreen(GridLayoutScreen):
     def onCancel(self, *largs):
         self.manager.transition_back_from_top_up()
 
-    def createQrCode(self, amount: float, name: str, swishNumber: str) -> str:
-        qrCode = makeQRCode(
-            f"https://app.swish.nu/1/p/sw/?sw={swishNumber}&amt={amount:.2f}&cur=SEK&msg=Snack%20Attack%20Top-up%20for%20{name}&src=qr"
+    def updateQrCode(self, amount: float, name: str, swishNumber: str) -> None:
+        payload = self._swish_url(amount, name, swishNumber)
+        qrCode = makeQRCode(payload, mask_pattern=0)
+        qrImage = qrCode.get_image().convert("RGBA")
+        pixels = qrImage.tobytes()
+
+        texture = Texture.create(size=qrImage.size, colorfmt="rgba")
+        texture.blit_buffer(pixels, colorfmt="rgba", bufferfmt="ubyte")
+        texture.flip_vertical()
+
+        previousQrCode = self._qrCode
+        self.ids["qrCodeImage"].texture = texture
+        self._qrCode = SimpleNamespace(
+            payload=payload,
+            texture=texture,
+            pixelDigest=hashlib.sha256(pixels).hexdigest(),
+            size=qrImage.size,
+            previousPayload=getattr(previousQrCode, "payload", None),
+            previousPixelDigest=getattr(previousQrCode, "pixelDigest", None),
         )
-        qr_path = os.path.join(
-            tempfile.gettempdir(), f"snackattack_qr_{os.getpid()}.png"
+
+    def verifyQrCode(self) -> None:
+        swishNumber = self.manager.settingsManager.get_setting_value(
+            settingName=SettingName.PAYMENT_SWISH_NUMBER
         )
-        qrCode.save(qr_path)
-        return qr_path
+        expectedPayload = self._swish_url(
+            self.amount_to_be_payed,
+            self.userData.firstName,
+            swishNumber,
+        )
+        qrCode = self._qrCode
+        if qrCode is None or qrCode.payload != expectedPayload:
+            raise RuntimeError(
+                "Displayed QR code does not match current payment details"
+            )
+        image = self.ids["qrCodeImage"]
+        if image.source not in (None, ""):
+            raise RuntimeError("QR code image is loaded from a file source")
+        texture = image.texture
+        if texture is None or texture is not qrCode.texture:
+            raise RuntimeError(
+                "QR code image is not showing the freshly generated texture"
+            )
+        if tuple(texture.size) != tuple(qrCode.size):
+            raise RuntimeError("QR code texture has unexpected dimensions")
+        if (
+            qrCode.previousPayload is not None
+            and qrCode.previousPayload != expectedPayload
+            and qrCode.pixelDigest == qrCode.previousPixelDigest
+        ):
+            raise RuntimeError(
+                "QR code texture content still matches the previous payment"
+            )
+
+    def _swish_url(self, amount: float, name: str, swishNumber: str) -> str:
+        return (
+            f"https://app.swish.nu/1/p/sw/?sw={swishNumber}&amt={amount:.2f}"
+            f"&cur=SEK&msg=Snack%20Attack%20Top-up%20for%20{name}&src=qr"
+        )
