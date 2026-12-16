@@ -26,14 +26,14 @@ class ParticleEmitter(FloatLayout):
         half_h = height / 2
 
         # Calculate t for each side
-        if dx != 0:
-            tx1 = half_w / abs(dx)
-        else:
+        if abs(dx) < 1e-12:
             tx1 = float("inf")
-        if dy != 0:
-            ty1 = half_h / abs(dy)
         else:
+            tx1 = half_w / abs(dx)
+        if abs(dy) < 1e-12:
             ty1 = float("inf")
+        else:
+            ty1 = half_h / abs(dy)
 
         t = min(tx1, ty1)
         edge_x = center_x + dx * t

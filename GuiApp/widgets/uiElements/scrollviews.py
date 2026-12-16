@@ -18,7 +18,8 @@ class FastTouchScrollView(ScrollView):
             touch.push()
             touch.apply_transform_2d(self.to_local)
             for child in self.children[:]:
-                child.dispatch("on_touch_down", touch)
+                if child.dispatch("on_touch_down", touch):
+                    break
             touch.pop()
             return super().on_scroll_start(touch, check_children=False) or True
         return super().on_scroll_start(touch, check_children)

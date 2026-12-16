@@ -100,8 +100,13 @@ class TextInputPopup(ModalView):
 
         if self.input_filter == "currency":
             current_text = self.ids["textInput"].getText()
-            # Simulate the new text after input
-            new_text = current_text + finalSymbolToAdd
+            cursor_index = self.ids["textInput"].ids["input"].cursor_index()
+            # Simulate the new text after input at the cursor position
+            new_text = (
+                current_text[:cursor_index]
+                + finalSymbolToAdd
+                + current_text[cursor_index:]
+            )
             # Only allow digits and one decimal point, and max two decimals
 
             if not re.match(r"^\d*\.?\d{0,2}$", new_text):

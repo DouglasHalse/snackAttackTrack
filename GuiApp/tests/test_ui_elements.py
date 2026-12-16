@@ -10,7 +10,6 @@ from kivy.clock import Clock
 from kivy.uix.widget import Widget
 
 from tests.helpers import wait_for, wait_frames
-import widgets.uiElements.ParticleEmitter as particle_emitter_module
 import widgets.uiElements.labels as labels_module
 import widgets.uiElements.scrollviews as scrollviews_module
 import widgets.uiElements.textInputs as text_inputs_module
@@ -253,6 +252,29 @@ async def test_text_input_popup_currency_filter_rejects_invalid_input(kivy_app):
 
 
 @pytest.mark.asyncio
+async def test_text_input_popup_currency_filter_uses_cursor_position(kivy_app):
+    _, popup = await _open_text_input_popup(input_filter="currency")
+    try:
+        text_input = popup.ids.textInput
+        inner_input = text_input.ids["input"]
+        vkb = popup.ids.virtualKeyboard
+        text_input.setText("1.23")
+        inner_input.cursor = (0, 0)
+        assert inner_input.cursor_index() == 0
+
+        vkb.dispatch("on_key_up", "0", *[])
+
+        assert text_input.getText() == "01.23"
+
+        inner_input.cursor = (1, 0)
+        vkb.dispatch("on_key_up", ".", *[])
+
+        assert text_input.getText() == "01.23"
+    finally:
+        popup.dismiss(animation=False)
+
+
+@pytest.mark.asyncio
 async def test_text_input_popup_dismiss_copies_text_to_original(kivy_app):
     original, popup = await _open_text_input_popup(text="1")
     vkb = popup.ids.virtualKeyboard
@@ -293,6 +315,41 @@ async def test_fast_touch_scroll_view_dispatches_touch_down_to_children(kivy_app
         assert scroll.on_scroll_start(touch) is True
         assert child.touches == [touch]
         assert scroll._touch is touch
+    finally:
+        scroll.cancel_active_scroll()
+
+
+@pytest.mark.asyncio
+async def test_fast_touch_scroll_view_stops_dispatch_after_child_claims_touch(kivy_app):
+    class RecordingChild(Widget):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.touches = []
+            self.claims = False
+
+        def on_touch_down(self, touch):
+            self.touches.append(touch)
+            return self.claims
+
+    scroll = FastTouchScrollView(size=(200, 200), pos=(0, 0))
+    for _ in range(3):
+        # ScrollView.add_widget allows one child; add three directly to
+        # exercise the fast-path loop with multiple children.
+        Widget.add_widget(
+            scroll, RecordingChild(size_hint=(None, None), size=(400, 400))
+        )
+    await wait_frames(2)
+    first, second, third = scroll.children
+    first.claims = False
+    second.claims = True
+    third.claims = True
+
+    touch = _make_touch(50, 50)
+    try:
+        assert scroll.on_scroll_start(touch) is True
+        assert first.touches == [touch]
+        assert second.touches == [touch]
+        assert third.touches == []
     finally:
         scroll.cancel_active_scroll()
 
@@ -402,18 +459,16 @@ async def test_fast_touch_scroll_view_cancel_active_scroll_ignores_cleanup_error
 
 
 @pytest.mark.asyncio
-async def test_particle_emitter_point_on_edge_axis_aligned_directions(
-    kivy_app, monkeypatch
-):
+async def test_particle_emitter_point_on_edge_axis_aligned_directions(kivy_app):
     emitter = ParticleEmitter()
 
     # direction 0: dy == 0, edge is on the right side
     assert emitter.point_on_edge(100, 100, 40, 20, 0) == (120.0, 100.0)
 
-    # direction pi/2: dx == 0, edge is on the top side
-    fake_math = types.SimpleNamespace(cos=lambda _angle: 0.0, sin=math.sin)
-    monkeypatch.setattr(particle_emitter_module, "math", fake_math)
-    assert emitter.point_on_edge(100, 100, 40, 20, math.pi / 2) == (100.0, 110.0)
+    # direction pi/2: cos is ~6.1e-17 (within the axis tolerance), top side
+    assert emitter.point_on_edge(100, 100, 40, 20, math.pi / 2) == pytest.approx(
+        (100.0, 110.0)
+    )
 
 
 @pytest.mark.asyncio
