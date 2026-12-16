@@ -115,12 +115,17 @@ class CustomScreenManager(ScreenManager):
     def _reset_idle_timer(self):
         """Cancel any existing timer and schedule a new auto-logout.
 
-        Safe to call anywhere — exceptions are caught so they can't
-        accidentally prevent the timer from being reset.
+        The previous timer is cancelled before reading settings, so a
+        settings failure cannot leave a stale timer running; failures are
+        logged instead of silently swallowed.
         """
+        if not self._currentPatron:
+            return
+        if self.log_out_timer:
+            self.log_out_timer.cancel()
+            self.log_out_timer = None
+        self._logout_deadline = 0
         try:
-            if not self._currentPatron:
-                return
             if not self.settingsManager.get_setting_value(
                 settingName=SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE
             ):
@@ -128,8 +133,6 @@ class CustomScreenManager(ScreenManager):
             timeToLogout = self.settingsManager.get_setting_value(
                 settingName=SettingName.AUTO_LOGOUT_ON_IDLE_TIME
             )
-            if self.log_out_timer:
-                self.log_out_timer.cancel()
             self.log_out_timer = Clock.schedule_once(
                 lambda dt: self.auto_logout(), timeToLogout
             )
@@ -141,15 +144,21 @@ class CustomScreenManager(ScreenManager):
                 self.idle_timer_remaining = timeToLogout
                 self._start_debug_display()
         except Exception:  # pylint: disable=broad-exception-caught
-            pass
+            logger.exception("Failed to reset the auto-logout timer")
 
     def _start_debug_display(self):
         """Start the display-only countdown interval if debug setting is enabled."""
         if self._idle_display_event:
             self._idle_display_event.cancel()
             self._idle_display_event = None
-        if self.settingsManager.get_setting_value(
-            settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER
+        if (
+            self.settingsManager.get_setting_value(
+                settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER
+            )
+            and self.settingsManager.get_setting_value(
+                settingName=SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE
+            )
+            and self._logout_deadline > Clock.get_time()
         ):
             # Set the remaining time immediately so the label doesn't flicker
             self.idle_timer_remaining = max(0, self._logout_deadline - Clock.get_time())
@@ -232,6 +241,7 @@ class CustomScreenManager(ScreenManager):
         if self.log_out_timer:
             self.log_out_timer.cancel()
             self.log_out_timer = None
+        self._logout_deadline = 0
         self._stop_debug_display()
 
     def getCurrentPatron(self) -> UserData:

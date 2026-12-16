@@ -204,22 +204,27 @@ async def test_reset_idle_timer_skipped_when_auto_logout_disabled(
 
 
 @pytest.mark.asyncio
-async def test_reset_idle_timer_swallows_setting_errors(
-    app_with_only_users, monkeypatch
+async def test_reset_idle_timer_cancels_old_timer_when_settings_fail(
+    app_with_only_users, monkeypatch, caplog
 ):
     screen_manager = app_with_only_users.screenManager
     _login_patron(app_with_only_users)
     timer_before = screen_manager.log_out_timer
     assert timer_before is not None
+    assert screen_manager._logout_deadline > 0
 
     def _raise(*_args, **_kwargs):
         raise RuntimeError("settings unavailable")
 
     monkeypatch.setattr(screen_manager.settingsManager, "get_setting_value", _raise)
 
-    screen_manager._reset_idle_timer()
+    with caplog.at_level(logging.ERROR, logger=csm_module.__name__):
+        screen_manager._reset_idle_timer()
 
-    assert screen_manager.log_out_timer is timer_before
+    assert screen_manager.log_out_timer is None
+    assert screen_manager._logout_deadline == 0
+    assert timer_before not in Clock.get_events()
+    assert "Failed to reset the auto-logout timer" in caplog.messages
 
 
 @pytest.mark.asyncio
@@ -312,6 +317,51 @@ async def test_debug_timer_toggle_starts_countdown_for_logged_in_patron(
     )
     assert screen_manager._idle_display_event is None
     assert screen_manager.idle_timer_remaining == 0
+
+
+@pytest.mark.asyncio
+async def test_debug_timer_toggle_skipped_when_auto_logout_disabled(
+    app_with_only_users,
+):
+    screen_manager = app_with_only_users.screenManager
+    settings_manager = screen_manager.settingsManager
+    settings_manager.set_setting_value(
+        settingName=SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, value=False
+    )
+    _login_patron(app_with_only_users)
+    assert screen_manager.log_out_timer is None
+    assert screen_manager._logout_deadline == 0
+
+    settings_manager.set_setting_value(
+        settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER, value=True
+    )
+
+    assert screen_manager._idle_display_event is None
+    assert screen_manager.idle_timer_remaining == 0
+
+
+@pytest.mark.asyncio
+async def test_start_debug_display_requires_future_deadline(app_with_only_users):
+    screen_manager = app_with_only_users.screenManager
+    screen_manager.settingsManager.set_setting_value(
+        settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER, value=True
+    )
+    screen_manager._logout_deadline = Clock.get_time() - 1.0
+
+    screen_manager._start_debug_display()
+
+    assert screen_manager._idle_display_event is None
+
+
+@pytest.mark.asyncio
+async def test_logout_resets_logout_deadline(app_with_only_users):
+    screen_manager = app_with_only_users.screenManager
+    _login_patron(app_with_only_users)
+    assert screen_manager._logout_deadline > 0
+
+    screen_manager.logout()
+
+    assert screen_manager._logout_deadline == 0
 
 
 @pytest.mark.asyncio
