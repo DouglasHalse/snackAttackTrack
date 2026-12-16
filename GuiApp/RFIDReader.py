@@ -65,6 +65,7 @@ class RFIDReader:
                 logger.warning("Will not trigger read, card_id is None")
                 return
 
+            card_id = str(card_id)
             if card_id == self.last_read_id:
                 logger.warning("Will not trigger read, card_id is same as last")
                 return
@@ -92,7 +93,8 @@ class RFIDReader:
                         and card_id != self.last_read_id
                         and self.callback
                     ):
-                        Clock.schedule_once(lambda dt: self.callback(card_id), 0)
+                        callback = self.callback
+                        Clock.schedule_once(lambda dt: callback(card_id), 0)
                         self.last_read_id = card_id
                     self.running.wait(0.1)  # Add a small sleep to reduce CPU load
             except RuntimeError as e:
@@ -118,8 +120,6 @@ class RFIDReader:
         self.running.set()
         if self.reader_thread and self.reader_thread.is_alive():
             self.reader_thread.join()
-        if platform.system() != "Windows":
-            GPIO.cleanup()
         self.clearLastReadId()
         self.callback = None
         logger.info("RFID reader stopped")

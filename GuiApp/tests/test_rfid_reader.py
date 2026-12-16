@@ -1,5 +1,7 @@
 """Tests for the RFID reader module (RFIDReader.py)."""
 
+# pylint: disable=duplicate-code
+
 import importlib
 import logging
 import platform
@@ -152,6 +154,19 @@ class TestTriggerFakeRead:
         assert reads == ["12345678"]
         assert reader.last_read_id == "12345678"
 
+    def test_integer_card_id_is_stringified(self, caplog):
+        reader = RFIDReader()
+        reads = []
+        reader.callback = reads.append
+        reader.triggerFakeRead(card_id=12345678)
+        assert reads == ["12345678"]
+        assert reader.last_read_id == "12345678"
+
+        with caplog.at_level(logging.WARNING, logger="RFIDReader"):
+            reader.triggerFakeRead(card_id="12345678")
+        assert "Will not trigger read, card_id is same as last" in caplog.messages
+        assert reads == ["12345678"]
+
     def test_warns_when_card_id_is_none(self, caplog):
         reader = RFIDReader()
         reads = []
@@ -239,7 +254,42 @@ class TestReaderThread:
             assert reader.last_read_id == "222"
         finally:
             reader.stop()
-        assert cleanup_calls == [True, True]
+        assert cleanup_calls == [True]
+
+    @pytest.mark.asyncio
+    async def test_scheduled_callback_survives_stop_before_clock_tick(
+        self, kivy_app, monkeypatch
+    ):
+        monkeypatch.setattr(platform, "system", lambda: "Windows")
+        gpio_cls, cleanup_calls = _recording_gpio_class()
+        monkeypatch.setattr(rfid_module, "GPIO", gpio_cls)
+        scheduled = []
+        monkeypatch.setattr(
+            rfid_module,
+            "Clock",
+            types.SimpleNamespace(
+                schedule_once=lambda callback, timeout=0: scheduled.append(callback)
+            ),
+        )
+        reader = RFIDReader()
+        _install_scripted_reader(monkeypatch, reader, [999])
+        received = []
+        reader.start(received.append)
+        try:
+            await wait_for(
+                lambda: len(scheduled) == 1,
+                message="callback was not scheduled",
+            )
+            reader.stop()
+        finally:
+            if reader.reader_thread and reader.reader_thread.is_alive():
+                reader.stop()
+        assert reader.callback is None
+        assert not cleanup_calls
+
+        scheduled[0](0)
+
+        assert received == ["999"]
 
     @pytest.mark.asyncio
     async def test_skips_scheduling_when_callback_is_none(self, monkeypatch):
@@ -286,10 +336,10 @@ class TestReaderThread:
         assert not reader.reader_thread.is_alive()
         assert "RFID I/O error: bus failure" in caplog.messages
         assert cleanup_calls == [True]
+        reader.stop()
+        assert cleanup_calls == [True]
 
-    def test_stop_cleans_up_gpio_on_non_windows_without_reader_thread(
-        self, monkeypatch
-    ):
+    def test_stop_without_start_does_not_call_gpio_cleanup(self, monkeypatch):
         monkeypatch.setattr(platform, "system", lambda: "Linux")
         gpio_cls, cleanup_calls = _recording_gpio_class()
         monkeypatch.setattr(rfid_module, "GPIO", gpio_cls)
@@ -300,7 +350,7 @@ class TestReaderThread:
         assert reader.reader_thread is None
         assert reader.callback is None
         assert reader.last_read_id is None
-        assert cleanup_calls == [True]
+        assert not cleanup_calls
 
     def test_stop_on_windows_skips_gpio_cleanup(self, monkeypatch):
         monkeypatch.setattr(platform, "system", lambda: "Windows")
