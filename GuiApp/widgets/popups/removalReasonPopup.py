@@ -8,7 +8,7 @@ class RemovalReasonPopup(ModalView):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-    def on_selection(self, reason: str):
+    def on_selection(self, reason: LostSnackReason):
         pass
 
     def on_canceled(self):
