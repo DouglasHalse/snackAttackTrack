@@ -1,5 +1,32 @@
 #:kivy 2.1.0     
 
+<ReadOnlyValue>:
+    color: 0, 0, 0, 0.5
+    canvas.before:
+        Color:
+            rgba: 1, 1, 1, 1
+        BorderImage:
+            border: 4, 4, 4, 4
+            pos: self.pos
+            size: self.size
+            source: 'atlas://data/images/defaulttheme/textinput_disabled'
+
+<EditableValue>:
+    canvas.before:
+        Color:
+            rgba: 1, 1, 1, 1
+        BorderImage:
+            border: 4, 4, 4, 4
+            pos: self.pos
+            size: self.size
+            source: 'atlas://data/images/defaulttheme/textinput'
+    Label:
+        text: root.text if root.text else root.hint_text
+        color: (0, 0, 0, 1) if root.text else (0.5, 0.5, 0.5, 1)
+        font_size: root.height / 1.5
+        size: root.size
+        pos: root.pos
+
 <TextInputWithHeader>:
     size_factor: 16
     header_text: "UNDEFINED"

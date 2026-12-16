@@ -1,8 +1,27 @@
 import re
 
 from kivy.clock import Clock
+from kivy.properties import BooleanProperty, StringProperty
 from kivy.uix.gridlayout import GridLayout
+from kivy.uix.label import Label
 from kivy.uix.modalview import ModalView
+from kivy.uix.widget import Widget
+
+
+class ReadOnlyValue(Label):
+    pass
+
+
+class EditableValue(Widget):
+    text = StringProperty("")
+    hint_text = StringProperty("")
+    focus = BooleanProperty(False)
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            self.focus = True
+            return True
+        return super().on_touch_down(touch)
 
 
 class TextInputWithHeader(GridLayout):
