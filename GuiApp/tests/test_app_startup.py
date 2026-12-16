@@ -1,0 +1,327 @@
+"""
+Tests for app startup: keyboard shortcuts, lifecycle hooks and CLI arguments.
+"""
+
+# pylint: disable=redefined-outer-name,protected-access,import-outside-toplevel
+
+import logging
+import runpy
+import sys
+from unittest import mock
+
+import pytest
+
+from tests.helpers import wait_for
+from widgets.settingsManager import SettingName
+
+
+@pytest.fixture
+def main_module():
+    """Import GuiApp.main lazily so Kivy's hidden window config is applied first."""
+    from GuiApp import main
+
+    return main
+
+
+class TestKeyboardShortcuts:
+    """Verify the window key handler bound in snackAttackTrackApp.__init__."""
+
+    @pytest.mark.asyncio
+    async def test_f10_toggles_window_size(self, app_with_nothing):
+        """F10 should switch 1280x800 -> 800x480 and back."""
+        from kivy.core.window import Window
+
+        app = app_with_nothing
+        original_size = Window.size
+        try:
+            Window.size = (1280, 800)
+            await wait_for(
+                lambda: Window.size == (1280, 800),
+                message="window did not resize to 1280x800",
+            )
+
+            assert app._on_keyboard_down(None, 291, None, None, None) is True
+            await wait_for(
+                lambda: Window.size == (800, 480),
+                message="F10 did not shrink the window to 800x480",
+            )
+
+            assert app._on_keyboard_down(None, 291, None, None, None) is True
+            await wait_for(
+                lambda: Window.size == (1280, 800),
+                message="F10 did not restore the window to 1280x800",
+            )
+        finally:
+            Window.size = original_size
+            await wait_for(
+                lambda: Window.size == original_size,
+                message="window size was not restored after the test",
+            )
+
+    @pytest.mark.asyncio
+    async def test_f11_triggers_fake_rfid_read(self, app_with_nothing):
+        """F11 should trigger a fake RFID read on the screen manager reader."""
+        app = app_with_nothing
+        reader = app.screenManager.RFIDReader
+        with mock.patch.object(reader, "triggerFakeRead") as trigger:
+            assert app._on_keyboard_down(None, 292, None, None, None) is True
+        trigger.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_f12_takes_screenshot_of_current_screen(self, app_with_nothing):
+        """F12 should screenshot the active screen name into a .png file."""
+        from GuiApp import main as main_module
+
+        app = app_with_nothing
+        assert app.screenManager.current == "splashScreen"
+        with mock.patch.object(main_module.Window, "screenshot") as screenshot:
+            assert app._on_keyboard_down(None, 293, None, None, None) is True
+        screenshot.assert_called_once_with(name="splashScreen.png")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("keycode", [32, 290])
+    async def test_unhandled_keys_return_false(self, app_with_nothing, keycode):
+        """Keys other than F10/F11/F12 should not be consumed."""
+        assert (
+            app_with_nothing._on_keyboard_down(None, keycode, None, None, None) is False
+        )
+
+
+class TestBuildInspector:
+    """Verify build() creates the inspector only when requested."""
+
+    def _make_app(self, tmp_path, use_inspector):
+        from GuiApp import main as main_module
+
+        return main_module.snackAttackTrackApp(
+            use_inspector=use_inspector,
+            settings_path=str(tmp_path / "settings.json"),
+            database_path=str(tmp_path / "db.db"),
+        )
+
+    def _build(self, tmp_path, monkeypatch, use_inspector):
+        """Build a throwaway app and restore the Kivy global singletons after."""
+        from kivy.app import App
+        from kivy.core.window import Window
+        from widgets import customScreenManager as csm_module
+
+        from GuiApp import main as main_module
+
+        original_manager_ref = csm_module._screen_manager_ref
+        original_running_app = App._running_app
+        app = self._make_app(tmp_path, use_inspector=use_inspector)
+        try:
+            builder = mock.MagicMock()
+            create_inspector = mock.MagicMock()
+            monkeypatch.setattr(main_module, "Builder", builder)
+            monkeypatch.setattr(
+                main_module.inspector, "create_inspector", create_inspector
+            )
+
+            result = app.build()
+        finally:
+            App._running_app = original_running_app
+            csm_module._screen_manager_ref = original_manager_ref
+            Window.unbind(on_key_down=app._on_keyboard_down)
+            app.database.close()
+        return app, result, builder, create_inspector
+
+    @pytest.mark.asyncio
+    async def test_build_without_inspector_skips_create_inspector(
+        self, kivy_app, tmp_path, monkeypatch
+    ):
+        """use_inspector=False should build the screens without an inspector."""
+        app, result, builder, create_inspector = self._build(
+            tmp_path, monkeypatch, use_inspector=False
+        )
+
+        assert result is app.screenManager
+        builder.load_file.assert_called_once_with("kv/main.kv")
+        create_inspector.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_build_with_inspector_creates_inspector(
+        self, kivy_app, tmp_path, monkeypatch
+    ):
+        """use_inspector=True should create the Kivy inspector on the screen manager."""
+        from kivy.core.window import Window
+
+        app, result, _builder, create_inspector = self._build(
+            tmp_path, monkeypatch, use_inspector=True
+        )
+
+        assert result is app.screenManager
+        create_inspector.assert_called_once_with(Window, app.screenManager)
+
+
+class TestLifecycleHooks:
+    """Verify on_stop and on_exception behaviour."""
+
+    @pytest.mark.asyncio
+    async def test_on_stop_closes_database(self, kivy_app):
+        """on_stop should log the shutdown and close the database."""
+        app = kivy_app
+        with mock.patch.object(app, "logger") as app_logger, mock.patch.object(
+            app.screenManager.database, "close"
+        ) as close_database:
+            app.on_stop()
+
+        app_logger.info.assert_called_once_with(
+            "Application shutting down, closing database connection"
+        )
+        close_database.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_on_exception_logs_critical_and_stops_app(self, kivy_app):
+        """on_exception should log the error, stop the app and swallow the error."""
+        app = kivy_app
+        error = RuntimeError("event loop failure")
+        with mock.patch.object(app, "logger") as app_logger, mock.patch.object(
+            app, "stop"
+        ) as stop_app:
+            assert app.on_exception(error) is True
+
+        app_logger.critical.assert_called_once_with(
+            "Unhandled exception in Kivy event loop: %s", error, exc_info=True
+        )
+        stop_app.assert_called_once_with()
+
+
+class TestMain:
+    """Verify main(): env parsing, CLI flags, settings log level and app launch."""
+
+    @pytest.fixture
+    def main_env(self, monkeypatch, main_module, configured_logger):
+        """Prepare main() with a fake app, mocked Window and controlled env/argv."""
+        window = mock.MagicMock()
+
+        def _prepare(argv=(), env_log_level=None, setting_log_level="DEBUG"):
+            app_instance = mock.MagicMock()
+            app_instance.settingsManager.get_setting_value.return_value = (
+                setting_log_level
+            )
+            factory = mock.MagicMock(return_value=app_instance)
+            monkeypatch.setattr(main_module, "snackAttackTrackApp", factory)
+            monkeypatch.setattr(main_module, "Window", window)
+            if env_log_level is None:
+                monkeypatch.delenv("SNACKATTACK_LOG_LEVEL", raising=False)
+            else:
+                monkeypatch.setenv("SNACKATTACK_LOG_LEVEL", env_log_level)
+            monkeypatch.setattr(sys, "argv", ["main.py", *argv])
+            return factory, app_instance, window
+
+        return _prepare
+
+    def test_runs_app_with_defaults(self, main_module, main_env):
+        """Without flags the app runs with the inspector and the Pi window size."""
+        factory, app_instance, window = main_env()
+
+        main_module.main()
+
+        factory.assert_called_once_with(use_inspector=True)
+        app_instance.run.assert_called_once_with()
+        assert window.size == (800, 480)
+        assert window.rotation == 0
+        assert window.show_cursor is True
+
+    def test_no_inspector_flag(self, main_module, main_env):
+        """--no-inspector should construct the app with use_inspector=False."""
+        factory, app_instance, _window = main_env(argv=("--no-inspector",))
+
+        main_module.main()
+
+        factory.assert_called_once_with(use_inspector=False)
+        app_instance.run.assert_called_once_with()
+
+    @pytest.mark.parametrize("angle", [90, 360])
+    def test_rotate_screen_flag(self, main_module, main_env, angle):
+        """--rotate-screen should pass valid angles to Window.rotation."""
+        _factory, _app_instance, window = main_env(argv=("--rotate-screen", str(angle)))
+
+        main_module.main()
+
+        assert window.rotation == angle
+        assert window.show_cursor is True
+
+    def test_hide_cursor_flag(self, main_module, main_env):
+        """--hide-cursor should turn off Window.show_cursor."""
+        _factory, _app_instance, window = main_env(argv=("--hide-cursor",))
+
+        main_module.main()
+
+        assert window.show_cursor is False
+
+    def test_rotate_screen_out_of_range(self, main_module, main_env):
+        """--rotate-screen outside 0..360 should fail argument parsing."""
+        factory, _app_instance, window = main_env(argv=("--rotate-screen", "361"))
+
+        with pytest.raises(SystemExit) as exit_info:
+            main_module.main()
+
+        assert exit_info.value.code == 2
+        factory.assert_not_called()
+        window.size.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "env_log_level,expected_level",
+        [
+            ("debug", logging.DEBUG),
+            ("WARNING", logging.WARNING),
+            ("NOT_A_LEVEL", logging.INFO),
+            (None, logging.INFO),
+        ],
+    )
+    def test_parses_env_log_level(
+        self,
+        main_module,
+        main_env,
+        env_log_level,
+        expected_level,
+    ):
+        """SNACKATTACK_LOG_LEVEL is parsed case-insensitively, falling back to INFO."""
+        main_env(env_log_level=env_log_level, setting_log_level="DEBUG")
+        with mock.patch.object(main_module, "setup_logging") as setup_logging:
+            main_module.main()
+
+        setup_logging.assert_called_once_with(log_level=expected_level)
+
+    def test_applies_log_level_from_settings(self, main_module, main_env):
+        """The LOG_LEVEL setting overrides the env level on root logger and handlers."""
+        _factory, app_instance, _window = main_env(
+            env_log_level="WARNING", setting_log_level="DEBUG"
+        )
+
+        main_module.main()
+
+        app_instance.settingsManager.get_setting_value.assert_called_once_with(
+            settingName=SettingName.LOG_LEVEL
+        )
+        root_logger = logging.getLogger()
+        assert root_logger.level == logging.DEBUG
+        assert root_logger.handlers
+        for handler in root_logger.handlers:
+            assert handler.level == logging.DEBUG
+
+    def test_falls_back_to_env_level_for_unknown_setting(self, main_module, main_env):
+        """An unparsable LOG_LEVEL setting keeps the env-derived level."""
+        main_env(env_log_level="ERROR", setting_log_level="NOT_A_SETTING")
+
+        main_module.main()
+
+        root_logger = logging.getLogger()
+        assert root_logger.level == logging.ERROR
+        assert root_logger.handlers
+        for handler in root_logger.handlers:
+            assert handler.level == logging.ERROR
+
+    def test_running_module_as_script_runs_main(
+        self, tmp_path, monkeypatch, configured_logger, main_module
+    ):
+        """Executing GuiApp/main.py as __main__ should invoke main()."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["main.py", "--help"])
+
+        with pytest.raises(SystemExit) as exit_info:
+            runpy.run_path(main_module.__file__, run_name="__main__")
+
+        assert exit_info.value.code == 0
