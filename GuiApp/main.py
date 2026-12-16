@@ -1,4 +1,5 @@
 import argparse
+import gc
 import logging
 import os
 
@@ -185,6 +186,9 @@ class snackAttackTrackApp(App):
 
         if self.use_inspector:
             inspector.create_inspector(Window, self.screenManager)
+        # Freeze the long-lived startup object graph so periodic cyclic-GC
+        # scans stay short when screens allocate widgets later.
+        gc.freeze()
         return self.screenManager
 
     def on_stop(self):

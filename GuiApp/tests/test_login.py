@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 from kivy.clock import Clock
 
+from app_types import UserData
 from tests.helpers import FakeTouch, wait_for, wait_for_screen, wait_frames
 from widgets.settingsManager import SettingName
 from widgets.uiElements.alphabetStrip import AlphabetStrip
@@ -419,3 +420,83 @@ async def test_new_alphabet_selection_cancels_previous_pending_scroll(
     second_event = screen._alphabet_scroll_event  # pylint: disable=protected-access
     assert second_event is not first_event
     assert second_event in Clock.get_events()
+
+
+@pytest.mark.asyncio
+async def test_login_reuses_user_tiles_between_visits(app_with_only_users):
+    app = app_with_only_users
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen = app.screenManager.current_screen
+    grid = screen.ids["LoginScreenUserGridLayout"]
+    first_tiles = list(grid.children)
+    assert len(first_tiles) == 3
+
+    screen.back_button_pressed()
+    await wait_for_screen(app.screenManager, "splashScreen")
+    assert grid.children == []
+
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    assert len(grid.children) == len(first_tiles)
+    assert all(new is old for new, old in zip(grid.children, first_tiles))
+
+
+@pytest.mark.asyncio
+async def test_login_rebuilds_user_tiles_when_patrons_change(app_with_only_users):
+    app = app_with_only_users
+    db = app.screenManager.database
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen = app.screenManager.current_screen
+    grid = screen.ids["LoginScreenUserGridLayout"]
+    old_tiles = list(grid.children)
+
+    db.addPatron(
+        first_name="ZedFirstName", last_name="ZedLastName", employee_id="999999999"
+    )
+    first_patron = db.getAllPatrons()[0]
+    db.updatePatronData(
+        patronId=first_patron.patronId,
+        newUserData=UserData(
+            first_patron.patronId,
+            "RenamedFirstName",
+            first_patron.lastName,
+            first_patron.employeeID,
+            first_patron.totalCredits,
+        ),
+    )
+
+    screen.back_button_pressed()
+    await wait_for_screen(app.screenManager, "splashScreen")
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+
+    names = {tile.first_name for tile in grid.children}
+    assert "ZedFirstName" in names
+    assert "RenamedFirstName" in names
+    assert len(grid.children) == len(old_tiles) + 1
+    assert all(tile not in old_tiles for tile in grid.children)
+    zed_widget = screen.get_user_widget_for_letter("Z")
+    assert zed_widget is not None
+    assert zed_widget.first_name == "ZedFirstName"
+
+
+@pytest.mark.asyncio
+async def test_login_reattaches_cached_tiles_after_external_clear(app_with_only_users):
+    app = app_with_only_users
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen = app.screenManager.current_screen
+    grid = screen.ids["LoginScreenUserGridLayout"]
+    cached_tiles = list(grid.children)
+
+    # Mirrors the shared-app reset that clears the grid and letter map directly.
+    grid.clear_widgets()
+    screen._letter_widget_map.clear()  # pylint: disable=protected-access
+
+    screen.AddUsersToLoginScreen()
+
+    assert len(grid.children) == len(cached_tiles)
+    assert all(tile in cached_tiles for tile in grid.children)
+    assert screen.get_user_widget_for_letter("U") is not None
