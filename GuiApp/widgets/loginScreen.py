@@ -53,6 +53,7 @@ class LoginScreen(Screen):
         self.scroll_did_occur = False
         self._screen_active = False
         self._letter_widget_map = {}
+        self._alphabet_scroll_event = None
 
     def on_pre_enter(self, *args):
         self._screen_active = True
@@ -87,7 +88,9 @@ class LoginScreen(Screen):
     def on_leave(self, *args):
         self._screen_active = False
         Clock.unschedule(self.goToSplashScreen)
-        Clock.unschedule(self._do_alphabet_scroll)
+        if self._alphabet_scroll_event is not None:
+            self._alphabet_scroll_event.cancel()
+            self._alphabet_scroll_event = None
         self.ids["scrollView"].unbind(on_scroll_move=self._on_user_list_scrolled)
         self.ids["LoginScreenUserGridLayout"].clear_widgets()
         return super().on_leave(*args)
@@ -166,8 +169,11 @@ class LoginScreen(Screen):
         sv = self.ids["scrollView"]
         sv.cancel_active_scroll()
 
-        target_widget = widget
-        Clock.schedule_once(lambda dt, w=target_widget: self._do_alphabet_scroll(w), 0)
+        if self._alphabet_scroll_event is not None:
+            self._alphabet_scroll_event.cancel()
+        self._alphabet_scroll_event = Clock.schedule_once(
+            lambda dt, w=widget: self._do_alphabet_scroll(w), 0
+        )
 
     def _do_alphabet_scroll(self, widget):
         """Scroll so the target widget is centered in the viewport."""
