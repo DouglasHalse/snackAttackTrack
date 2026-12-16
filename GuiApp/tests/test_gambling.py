@@ -415,6 +415,23 @@ async def test_spin_with_exciting_gambling_disabled(app):
 
 
 @pytest.mark.asyncio
+async def test_leaving_wheel_screen_stops_label_pan_animation(app):
+    """Leaving the wheel screen stops the label pan animation and resets the pan."""
+    await goto_wheel_screen(app)
+    screen = app.screenManager.current_screen
+    wheel_widget = screen.ids.wheel_widget
+    assert wheel_widget.enable is True
+    assert wheel_widget.label_pan_animation.have_properties_to_animate(wheel_widget)
+
+    screen.ids.header.ids.backButton.dispatch("on_release")
+    await wait_for_screen(app.screenManager, "mainUserPage")
+
+    assert wheel_widget.enable is False
+    assert not wheel_widget.label_pan_animation.have_properties_to_animate(wheel_widget)
+    assert wheel_widget.label_pan_position_scale == 0
+
+
+@pytest.mark.asyncio
 async def test_get_random_new_angle_without_excitement(app):
     wheel_widget = app.screenManager.get_screen("wheelOfSnacksScreen").ids.wheel_widget
     start_angle = wheel_widget.wheel_angle

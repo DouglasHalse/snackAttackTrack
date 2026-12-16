@@ -203,9 +203,6 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         selected_snacks = self.get_selected_snacks()
         self.ids.wheel_widget.set_snacks(selected_snacks)
 
-    def on_spin_started(self, *args):  # pragma: no cover - never bound or dispatched
-        pass
-
     def stash_selected_snacks(self, *args):
         self.selected_snacks_stash = self.ids.win_table.getSelectedEntries()
 
