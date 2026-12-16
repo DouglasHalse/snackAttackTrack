@@ -2,7 +2,11 @@
 
 import pytest
 
-from widgets.clickableTable import ClickableTable, get_str_pixel_width
+from widgets.clickableTable import (
+    ClickableTable,
+    ClickableTableEntry,
+    get_str_pixel_width,
+)
 
 
 def make_buffered_table(columns=None, column_examples=None):
@@ -68,7 +72,7 @@ async def test_add_entry_before_kv_post_is_buffered(app_with_nothing):
     table.addEntry(["Snack A", "10"], "snack-a")
 
     assert table.is_kv_posted is False
-    assert table.entries_to_add_after_kv_post == [(["Snack A", "10"], "snack-a")]
+    assert table.entries_to_add_after_kv_post == [(["Snack A", "10"], "snack-a", True)]
     assert table.hasEntry("snack-a") is True
     assert table.hasEntry("missing") is False
     assert table.getEntries() == ["snack-a"]
@@ -79,7 +83,11 @@ async def test_toggle_selected_before_kv_post_toggles(app_with_nothing):
     table = make_buffered_table()
     table.addEntry(["Snack A", "10"], "snack-a")
 
-    # Default state for a never-toggled buffered entry is unselected.
+    # Buffered entries default to selected, matching post-kv entries.
+    table.toggleSelected("snack-a")
+
+    assert table.entries_to_add_after_kv_post == [(["Snack A", "10"], "snack-a", False)]
+
     table.toggleSelected("snack-a")
 
     assert table.entries_to_add_after_kv_post == [(["Snack A", "10"], "snack-a", True)]
@@ -110,9 +118,14 @@ async def test_toggle_selected_before_kv_post_unknown_identifier_raises(
 async def test_get_selected_entries_before_kv_post(app_with_nothing):
     table = make_buffered_table()
     table.addEntry(["Snack A", "10"], "snack-a")
-    table.toggleSelected("snack-a", selected=True)
 
     assert table.getSelectedEntries() == ["snack-a"]
+    assert table.getUnselectedEntries() == []
+
+    table.toggleSelected("snack-a", selected=False)
+
+    assert table.getSelectedEntries() == []
+    assert table.getUnselectedEntries() == ["snack-a"]
 
 
 @pytest.mark.asyncio
@@ -142,10 +155,11 @@ async def test_remove_entry_before_kv_post(app_with_nothing):
 async def test_update_entry_before_kv_post(app_with_nothing):
     table = make_buffered_table()
     table.addEntry(["Snack A", "10"], "snack-a")
+    table.toggleSelected("snack-a", selected=False)
 
     table.updateEntry("snack-a", ["Snack A updated", "12"])
     assert table.entries_to_add_after_kv_post == [
-        (["Snack A updated", "12"], "snack-a")
+        (["Snack A updated", "12"], "snack-a", False)
     ]
 
     with pytest.raises(ValueError, match="Entry with identifier missing not found"):
@@ -170,6 +184,7 @@ async def test_on_kv_post_flushes_buffered_entries(app_with_nothing):
     table = make_buffered_table(["Name", "Value"])
     table.addEntry(["Snack A", "10"], "snack-a")
     table.addEntry(["Snack B", "20"], "snack-b")
+    table.toggleSelected("snack-b", selected=False)
 
     assert table.is_kv_posted is False
     complete_kv_post(table)
@@ -177,11 +192,14 @@ async def test_on_kv_post_flushes_buffered_entries(app_with_nothing):
     assert table.is_kv_posted is True
     assert table.entries_to_add_after_kv_post == []
     assert table.getEntries() == ["snack-a", "snack-b"]
+    assert table.getSelectedEntries() == ["snack-a"]
+    assert table.getUnselectedEntries() == ["snack-b"]
     assert table.hasEntry("snack-a") is True
     assert [entry["entryContents"] for entry in table.ids["rw"].data] == [
         ["Snack A", "10"],
         ["Snack B", "20"],
     ]
+    assert [entry["selected"] for entry in table.ids["rw"].data] == [True, False]
     assert table.columnProportions == pytest.approx([0.5, 0.5])
     assert [label.text for label in header_labels(table)] == ["Name", "Value"]
 
@@ -222,3 +240,17 @@ async def test_unknown_identifier_after_kv_post_raises(app_with_nothing):
         table.removeEntry("missing")
     with pytest.raises(ValueError, match="Entry with identifier missing not found"):
         table.updateEntry("missing", ["Nothing", "0"])
+
+
+@pytest.mark.asyncio
+async def test_entry_press_forwards_identifier_to_table_handler(app_with_nothing):
+    table = make_kv_posted_table()
+    pressed = []
+    table.onEntryPressed = pressed.append
+    entry = ClickableTableEntry()
+    entry.clickableTable = table
+    entry.entryIdentifier = "snack-a"
+
+    entry.onPress()
+
+    assert pressed == ["snack-a"]

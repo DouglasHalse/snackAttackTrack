@@ -77,9 +77,7 @@ class ClickableTableEntry(RecycleDataViewBehavior, BoxLayoutButton):
         super().refresh_view_attrs(rv, index, data)
 
     def onPress(self, *largs):
-        """
-        Call the onEntryPressed function of the clickableTable with the entryIdentifier of the pressed entry on the table
-        """
+        """Forward the pressed entry identifier to the table's onEntryPressed handler."""
         self.clickableTable.onEntryPressed(self.entryIdentifier)
 
     def on_selected(self, instance, value):
@@ -90,14 +88,13 @@ class ClickableTable(GridLayout):
     """
     A table that can have clickable entries
 
-    onEntryPressedCallback is a callback function that will be called when an entry is pressed
-    The callback function should take one argument, which is the entryIdentifier of the pressed entry
-    that is assigned when the entry is added to the table using addEntry
+    Entry presses call ``self.onEntryPressed(entryIdentifier)``. Screens bind
+    that handler in kv (``onEntryPressed: root.handler``), and the handler
+    receives the entryIdentifier assigned when the entry was added with
+    addEntry.
 
     columns: list[str]
         The column names of the table
-    onEntryPressedCallback: callable
-        The callback function that will be called when an entry is pressed
     """
 
     columns = None
@@ -142,8 +139,12 @@ class ClickableTable(GridLayout):
 
         self._setup_columns()
 
-        for entryContents, entryIdentifier in self.entries_to_add_after_kv_post:
-            self.addEntry(entryContents, entryIdentifier)
+        for (
+            entryContents,
+            entryIdentifier,
+            selected,
+        ) in self.entries_to_add_after_kv_post:
+            self._appendEntry(entryContents, entryIdentifier, selected)
         self.entries_to_add_after_kv_post = []
         return super().on_kv_post(base_widget)
 
@@ -160,16 +161,21 @@ class ClickableTable(GridLayout):
         to ensure that it is added after the table has been initialized
         """
         if not self.is_kv_posted:
-            self.entries_to_add_after_kv_post.append((entryContents, entryIdentifier))
+            self.entries_to_add_after_kv_post.append(
+                (entryContents, entryIdentifier, True)
+            )
             return
 
+        self._appendEntry(entryContents, entryIdentifier, True)
+
+    def _appendEntry(self, entryContents, entryIdentifier, selected):
         self.ids["rw"].data.append(
             {
                 "clickableTable": self,
                 "entryContents": entryContents,
                 "columnProportions": self.columnProportions,
                 "entryIdentifier": entryIdentifier,
-                "selected": True,
+                "selected": selected,
             }
         )
 
@@ -183,7 +189,8 @@ class ClickableTable(GridLayout):
 
         if not self.is_kv_posted:
             return any(
-                entryIdentifier == eid for _, eid in self.entries_to_add_after_kv_post
+                entryIdentifier == eid
+                for _, eid, _ in self.entries_to_add_after_kv_post
             )
 
         for entry in self.ids["rw"].data:
@@ -199,7 +206,7 @@ class ClickableTable(GridLayout):
             A list of all entryIdentifiers of the entries in the table
         """
         if not self.is_kv_posted:
-            return [eid for _, eid in self.entries_to_add_after_kv_post]
+            return [eid for _, eid, _ in self.entries_to_add_after_kv_post]
 
         return [entry["entryIdentifier"] for entry in self.ids["rw"].data]
 
@@ -213,13 +220,10 @@ class ClickableTable(GridLayout):
             The new selected state of the entry. If None, the selected state will be toggled
         """
         if not self.is_kv_posted:
-            for i, (entryContents, eid) in enumerate(self.entries_to_add_after_kv_post):
+            for i, (entryContents, eid, currentSelected) in enumerate(
+                self.entries_to_add_after_kv_post
+            ):
                 if eid == entryIdentifier:
-                    currentSelected = (
-                        self.entries_to_add_after_kv_post[i][2]
-                        if len(self.entries_to_add_after_kv_post[i]) > 2
-                        else False
-                    )
                     newSelected = not currentSelected if selected is None else selected
                     self.entries_to_add_after_kv_post[i] = (
                         entryContents,
@@ -249,7 +253,7 @@ class ClickableTable(GridLayout):
         if not self.is_kv_posted:
             return [
                 eid
-                for entryContents, eid, selected in self.entries_to_add_after_kv_post
+                for _, eid, selected in self.entries_to_add_after_kv_post
                 if selected
             ]
 
@@ -269,7 +273,7 @@ class ClickableTable(GridLayout):
         if not self.is_kv_posted:
             return [
                 eid
-                for entryContents, eid, selected in self.entries_to_add_after_kv_post
+                for _, eid, selected in self.entries_to_add_after_kv_post
                 if not selected
             ]
 
@@ -287,7 +291,7 @@ class ClickableTable(GridLayout):
             The identifier of the entry to remove
         """
         if not self.is_kv_posted:
-            for i, (_, eid) in enumerate(self.entries_to_add_after_kv_post):
+            for i, (_, eid, _) in enumerate(self.entries_to_add_after_kv_post):
                 if eid == entryIdentifier:
                     del self.entries_to_add_after_kv_post[i]
                     return
@@ -310,11 +314,12 @@ class ClickableTable(GridLayout):
         """
 
         if not self.is_kv_posted:
-            for i, (_, eid) in enumerate(self.entries_to_add_after_kv_post):
+            for i, (_, eid, selected) in enumerate(self.entries_to_add_after_kv_post):
                 if eid == entryIdentifier:
                     self.entries_to_add_after_kv_post[i] = (
                         newEntryContents,
                         entryIdentifier,
+                        selected,
                     )
                     return
             raise ValueError(f"Entry with identifier {entryIdentifier} not found")
@@ -338,9 +343,3 @@ class ClickableTable(GridLayout):
 
         # Scroll back to the top when cleared
         self.ids["rw"].scroll_y = 1.0
-
-    def onEntryPressed(self, *largs):
-        """
-        Call the onEntryPressedCallback with the entryIdentifier of the pressed entry
-        if the onEntryPressedCallback is not provided, print a default message
-        """
