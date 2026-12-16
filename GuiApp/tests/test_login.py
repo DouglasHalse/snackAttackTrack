@@ -380,3 +380,42 @@ async def test_alphabet_strip_touch_scrolls_list(app_with_only_users):
         message="letter touch did not scroll the user list",
     )
     assert strip.on_touch_up(touch) is True
+
+
+@pytest.mark.asyncio
+async def test_leaving_login_screen_cancels_pending_alphabet_scroll(
+    app_with_only_users,
+):
+    app = app_with_only_users
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen = app.screenManager.current_screen
+
+    screen.on_alphabet_letter_selected("U")
+    pending_event = screen._alphabet_scroll_event  # pylint: disable=protected-access
+    assert pending_event is not None
+    assert pending_event in Clock.get_events()
+
+    screen.on_leave()
+    assert pending_event not in Clock.get_events()
+    assert screen._alphabet_scroll_event is None  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_new_alphabet_selection_cancels_previous_pending_scroll(
+    app_with_only_users,
+):
+    app = app_with_only_users
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    screen = app.screenManager.current_screen
+
+    screen.on_alphabet_letter_selected("U")
+    first_event = screen._alphabet_scroll_event  # pylint: disable=protected-access
+    assert first_event is not None
+
+    screen.on_alphabet_letter_selected("U")
+    assert first_event not in Clock.get_events()
+    second_event = screen._alphabet_scroll_event  # pylint: disable=protected-access
+    assert second_event is not first_event
+    assert second_event in Clock.get_events()
