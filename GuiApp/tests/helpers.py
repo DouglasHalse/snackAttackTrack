@@ -1,8 +1,64 @@
-"""Shared async helpers for deterministic GUI test waits."""
+"""Shared helpers for deterministic GUI tests."""
 
 # pylint: disable=import-outside-toplevel
 import asyncio
 import time
+
+
+class FakeTouch:  # pylint: disable=too-many-instance-attributes
+    """Minimal stand-in for a Kivy touch event.
+
+    Carries the attributes widget touch handlers read (uid, x, y, pos, ox, oy)
+    plus the push/pop transform stack used by RelativeLayout, without going
+    through Kivy's input provider machinery.
+    """
+
+    _PUSH_ATTRS = ("x", "y", "pos", "px", "py", "ox", "oy", "dx", "dy")
+    is_mouse_scrolling = False
+    grab_current = None
+    device = "fake-touch"
+    button = "left"
+    profile = ("pos",)
+
+    def __init__(self, x=0.0, y=0.0, uid="fake-touch", *, ox=None, pos=None):
+        self.uid = uid
+        self.x = x
+        self.y = y
+        self.pos = (x, y) if pos is None else pos
+        self.ox = x if ox is None else ox
+        self.oy = y
+        self.px = x
+        self.py = y
+        self.dx = 0.0
+        self.dy = 0.0
+        self.ud = {}
+        self._stack = []
+
+    def move_to(self, x, y):
+        """Update the current position, keeping ``pos`` in sync."""
+        self.x = x
+        self.y = y
+        self.pos = (x, y)
+
+    def push(self, attrs=None):
+        """Save touch coordinates so a parent-to-local transform can be undone."""
+        attrs = self._PUSH_ATTRS if attrs is None else attrs
+        self._stack.append((list(attrs), [getattr(self, name) for name in attrs]))
+
+    def pop(self):
+        """Restore coordinates saved by ``push()``."""
+        attrs, values = self._stack.pop()
+        for name, value in zip(attrs, values):
+            setattr(self, name, value)
+
+    def apply_transform_2d(self, transform):
+        """Apply *transform* to the point, initial and previous coordinates."""
+        self.x, self.y = transform(self.x, self.y)
+        self.pos = (self.x, self.y)
+        self.px, self.py = transform(self.px, self.py)
+        self.ox, self.oy = transform(self.ox, self.oy)
+        self.dx = self.x - self.px
+        self.dy = self.y - self.py
 
 
 async def wait_for(predicate, timeout=5.0, message=None):
