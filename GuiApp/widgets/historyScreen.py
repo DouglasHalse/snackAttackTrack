@@ -4,10 +4,14 @@ from widgets.popups.editSummaryPopup import EditSummaryPopup
 from widgets.popups.gambleSummaryPopup import GambleSummaryPopup
 from widgets.popups.purchaseSummaryPopup import PurchaseSummaryPopup
 from widgets.popups.topUpSummaryPopup import TopUpSummaryPopup
-from logger import get_logger
 
 
-logger = get_logger(__name__)
+SUMMARY_POPUP_BY_TRANSACTION_TYPE = {
+    TransactionType.PURCHASE: PurchaseSummaryPopup,
+    TransactionType.EDIT: EditSummaryPopup,
+    TransactionType.TOP_UP: TopUpSummaryPopup,
+    TransactionType.GAMBLE: GambleSummaryPopup,
+}
 
 
 class HistoryScreen(GridLayoutScreen):
@@ -44,17 +48,6 @@ class HistoryScreen(GridLayoutScreen):
 
     def onHistoryEntryPressed(self, transactionId):
         transaction = self.manager.database.getTransaction(transactionId)
-        if transaction.transactionType == TransactionType.PURCHASE:
-            PurchaseSummaryPopup(historyData=transaction).open()
-        elif transaction.transactionType == TransactionType.EDIT:
-            EditSummaryPopup(historyData=transaction).open()
-        elif transaction.transactionType == TransactionType.TOP_UP:
-            TopUpSummaryPopup(historyData=transaction).open()
-        elif transaction.transactionType == TransactionType.GAMBLE:
-            GambleSummaryPopup(historyData=transaction).open()
-        else:  # pragma: no cover - TransactionType has no other members
-            logger.debug(
-                "History entry pressed: %s (%s)",
-                transactionId,
-                transaction.transactionType.value,
-            )
+        SUMMARY_POPUP_BY_TRANSACTION_TYPE[transaction.transactionType](
+            historyData=transaction
+        ).open()

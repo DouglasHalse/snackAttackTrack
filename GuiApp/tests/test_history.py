@@ -16,6 +16,7 @@ from app_types import (
 )
 from tests.helpers import wait_for, wait_for_screen, wait_until_stable
 from widgets.clickableTable import ClickableTableEntry
+from widgets.historyScreen import SUMMARY_POPUP_BY_TRANSACTION_TYPE
 from widgets.popups.editSummaryPopup import EditSummaryPopup
 from widgets.popups.gambleSummaryPopup import GambleSummaryPopup
 from widgets.popups.purchaseSummaryPopup import PurchaseSummaryPopup
@@ -272,6 +273,29 @@ async def test_history_row_tap_forwards_identifier_to_popup(app):
     popup = find_popup(GambleSummaryPopup)
     assert popup is not None
     popup.dismiss(animation=False, force=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transaction_type", list(TransactionType))
+async def test_history_entry_opens_summary_popup_for_every_transaction_type(
+    app, transaction_type
+):
+    """Every TransactionType member must map to its summary popup."""
+    transactions = seed_transactions(app)
+    await login(app)
+    await open_history_screen(app)
+    table = app.screenManager.current_screen.ids.historyTable
+    popup_class = SUMMARY_POPUP_BY_TRANSACTION_TYPE[transaction_type]
+
+    popup = await press_history_entry(
+        table, transactions[transaction_type], popup_class
+    )
+
+    assert find_popup(popup_class) is popup
+    for other_class in SUMMARY_POPUP_BY_TRANSACTION_TYPE.values():
+        if other_class is not popup_class:
+            assert find_popup(other_class) is None
+    popup.dismiss(animation=False)
 
 
 @pytest.mark.asyncio
