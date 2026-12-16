@@ -332,7 +332,7 @@ async def test_try_add_non_numeric_price(app_on_add_snack_screen):
 
 
 @pytest.mark.asyncio
-async def test_try_add_non_numeric_fee_defaults_to_zero(app_on_add_snack_screen):
+async def test_try_add_non_numeric_fee_shows_error(app_on_add_snack_screen):
     screen = app_on_add_snack_screen.screenManager.current_screen
     snack_ids_before_adding = [
         snack.snackId
@@ -345,21 +345,71 @@ async def test_try_add_non_numeric_fee_defaults_to_zero(app_on_add_snack_screen)
     screen.ids.snackFeeInput.setText("abc")
     screen.ids.confirmButton.dispatch("on_release")
 
-    assert app_on_add_snack_screen.screenManager.current == "editSnacksScreen"
+    await wait_for(
+        lambda: find_popup(ErrorMessagePopup) is not None,
+        message="error popup did not open",
+    )
+    popup = find_popup(ErrorMessagePopup)
+    assert popup.ids.errorMessagePopupLabel.text == "Fee must be a number"
+    popup.dismiss(animation=False)
 
+    assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
     snack_ids_after_adding = [
         snack.snackId
         for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
     ]
-    new_snacks = [
-        snack_id
-        for snack_id in snack_ids_after_adding
-        if snack_id not in snack_ids_before_adding
-    ]
-    assert len(new_snacks) == 1
+    assert snack_ids_before_adding == snack_ids_after_adding
 
-    added_snack = app_on_add_snack_screen.screenManager.database.getSnack(new_snacks[0])
-    assert added_snack.pricePerItem == Credits("15.00") / 10
+
+@pytest.mark.asyncio
+async def test_update_text_negative_quantity_resets_preview(app_on_add_snack_screen):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackFeeInput.setText("0.00")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("15.00")
+    assert screen.ids.numberOfItemsLabel.text == "10 of Chips"
+    assert screen.ids.pricePerItemLabel.text == "1.50 credits per item"
+
+    screen.ids.snackQuantityInput.setText("-10")
+
+    assert screen.ids.numberOfItemsLabel.text == "? of ?"
+    assert screen.ids.pricePerItemLabel.text == "0.00 credits per item"
+
+
+@pytest.mark.asyncio
+async def test_update_text_invalid_quantity_resets_preview(app_on_add_snack_screen):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackFeeInput.setText("0.00")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("15.00")
+    assert screen.ids.numberOfItemsLabel.text == "10 of Chips"
+    assert screen.ids.pricePerItemLabel.text == "1.50 credits per item"
+
+    screen.ids.snackQuantityInput.setText("ten")
+
+    assert screen.ids.numberOfItemsLabel.text == "? of ?"
+    assert screen.ids.pricePerItemLabel.text == "0.00 credits per item"
+
+
+@pytest.mark.asyncio
+async def test_update_text_invalid_price_resets_price_preview(app_on_add_snack_screen):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackFeeInput.setText("0.00")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("15.00")
+    assert screen.ids.numberOfItemsLabel.text == "10 of Chips"
+    assert screen.ids.pricePerItemLabel.text == "1.50 credits per item"
+
+    screen.ids.snackPriceInput.setText("abc")
+
+    assert screen.ids.numberOfItemsLabel.text == "10 of Chips"
+    assert screen.ids.pricePerItemLabel.text == "0.00 credits per item"
 
 
 @pytest.mark.asyncio
