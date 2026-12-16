@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 
 from app_types import Credits
@@ -352,6 +354,36 @@ async def test_edit_snack_change_name(
 
     assert snack_names_before != snack_names_after
     assert "New Snack Name" in snack_names_after
+
+    # Should navigate back to edit snacks screen
+    assert app_on_edit_snack_screen.screenManager.current == "editSnacksScreen"
+
+
+@pytest.mark.asyncio
+async def test_edit_snack_change_price(
+    app_on_edit_snack_screen,
+    caplog,
+):
+    """Test that changing snack price updates database and logs the change."""
+
+    edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
+    snack_id_being_edited = edit_snack_screen.snack_to_edit.snackId
+    old_price = edit_snack_screen.snack_to_edit.pricePerItem
+
+    edit_snack_screen.ids.snackPriceInput.setText("20.00")
+    with caplog.at_level(logging.INFO, logger="widgets.editSnackScreen"):
+        edit_snack_screen.ids.confirmButton.dispatch("on_release")
+
+    snack_after_edit = app_on_edit_snack_screen.screenManager.database.getSnack(
+        snack_id_being_edited
+    )
+
+    assert snack_after_edit.pricePerItem == Credits("20.00")
+    assert any(
+        "price changed" in message and f"{old_price:.2f} -> 20.00" in message
+        for message in caplog.messages
+    )
+    assert not any("quantity changed" in message for message in caplog.messages)
 
     # Should navigate back to edit snacks screen
     assert app_on_edit_snack_screen.screenManager.current == "editSnacksScreen"
