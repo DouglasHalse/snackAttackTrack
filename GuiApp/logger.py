@@ -38,7 +38,7 @@ class MillisecondFormatter(logging.Formatter):
             s = f"{s},{int(record.msecs):03d}"
         else:
             t = time.strftime("%Y-%m-%d %H:%M:%S", ct)
-            s = f"{t},{record.msecs:03d}"
+            s = f"{t},{int(record.msecs):03d}"
         return s
 
 

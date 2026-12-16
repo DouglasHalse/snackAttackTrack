@@ -1,9 +1,8 @@
 """
-LogScreen — displays application logs in a scrollable view with USB export.
+LogScreen — displays application logs in a scrollable RecycleView.
 
-Uses logger.collect_all_logs() and logger.get_all_log_file_paths() to
-retrieve log data. Uses USBManager for USB detection and file copying,
-with typed exceptions caught here and shown via ErrorMessagePopup.
+Reads aggregated log content via logger.collect_all_logs() and can clear
+the log files after confirmation with RemoveConfirmationPopup.
 """
 
 import logging

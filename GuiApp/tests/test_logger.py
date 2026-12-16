@@ -12,8 +12,6 @@ import re
 import sys
 import types
 
-import pytest
-
 from logger import MillisecondFormatter
 
 import logger as app_logger
@@ -80,11 +78,6 @@ class TestSetup:
             r",\d{3}", formatted
         ), f"Expected milliseconds in formatted time, got: {formatted}"
 
-    @pytest.mark.xfail(
-        reason="logger.MillisecondFormatter.formatTime formats float msecs with :03d",
-        raises=ValueError,
-        strict=True,
-    )
     def test_millisecond_formatter_without_datefmt(self):
         """MillisecondFormatter should use its own timestamp format by default."""
         fmt = MillisecondFormatter("%(asctime)s")
@@ -98,6 +91,7 @@ class TestSetup:
             exc_info=None,
         )
         record.created = 1234567890.123
+        record.msecs = 123.0
         formatted = fmt.format(record)
         assert re.fullmatch(
             r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},123", formatted
