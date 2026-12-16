@@ -1,15 +1,8 @@
 import pytest
-from kivy.core.window import Window
 
 from app_types import Credits
-from tests.helpers import wait_for
+from tests.helpers import find_popup, wait_for
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
-
-
-def find_popup(popup_class):
-    return next(
-        (child for child in Window.children if isinstance(child, popup_class)), None
-    )
 
 
 @pytest.mark.asyncio
@@ -329,6 +322,96 @@ async def test_try_add_non_numeric_price(app_on_add_snack_screen):
         for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
     ]
     assert snack_ids_before_adding == snack_ids_after_adding
+
+
+@pytest.mark.asyncio
+async def test_try_add_nan_price_rejected(app_on_add_snack_screen):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+    snack_ids_before_adding = [
+        snack.snackId
+        for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
+    ]
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("NaN")
+    screen.ids.snackFeeInput.setText("0.05")
+    screen.ids.confirmButton.dispatch("on_release")
+
+    await wait_for(
+        lambda: find_popup(ErrorMessagePopup) is not None,
+        message="error popup did not open",
+    )
+    popup = find_popup(ErrorMessagePopup)
+    assert popup.ids.errorMessagePopupLabel.text == "Price must be a valid number"
+    popup.dismiss(animation=False)
+
+    assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
+    snack_ids_after_adding = [
+        snack.snackId
+        for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
+    ]
+    assert snack_ids_before_adding == snack_ids_after_adding
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fee_text", ["nan", "inf"])
+async def test_try_add_non_finite_fee_rejected(app_on_add_snack_screen, fee_text):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+    snack_ids_before_adding = [
+        snack.snackId
+        for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
+    ]
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("15.00")
+    screen.ids.snackFeeInput.setText(fee_text)
+    screen.ids.confirmButton.dispatch("on_release")
+
+    await wait_for(
+        lambda: find_popup(ErrorMessagePopup) is not None,
+        message="error popup did not open",
+    )
+    popup = find_popup(ErrorMessagePopup)
+    assert popup.ids.errorMessagePopupLabel.text == "Fee must be a number"
+    popup.dismiss(animation=False)
+
+    assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
+    snack_ids_after_adding = [
+        snack.snackId
+        for snack in app_on_add_snack_screen.screenManager.database.getAllSnacks()
+    ]
+    assert snack_ids_before_adding == snack_ids_after_adding
+
+
+@pytest.mark.asyncio
+async def test_update_text_nan_price_resets_price_preview(app_on_add_snack_screen):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackFeeInput.setText("0.00")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("NaN")
+
+    assert screen.ids.numberOfItemsLabel.text == "10 of Chips"
+    assert screen.ids.pricePerItemLabel.text == "0.00 credits per item"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fee_text", ["nan", "inf"])
+async def test_update_text_non_finite_fee_defaults_to_zero(
+    app_on_add_snack_screen, fee_text
+):
+    screen = app_on_add_snack_screen.screenManager.current_screen
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("15.00")
+    screen.ids.snackFeeInput.setText(fee_text)
+
+    assert screen.ids.purchaseFeeLabel.text == "including fee of 0.00%"
+    assert screen.ids.pricePerItemLabel.text == "1.50 credits per item"
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,16 @@
+from decimal import InvalidOperation
+
+import pytest
+
 from GuiApp.app_types import Credits
+
+
+@pytest.mark.parametrize(
+    "value", ["NaN", "nan", "-NaN", "sNaN", "Infinity", "-Infinity"]
+)
+def test_non_finite_credits_rejected(value):
+    with pytest.raises(InvalidOperation):
+        Credits(value)
 
 
 def test_creation_and_str():

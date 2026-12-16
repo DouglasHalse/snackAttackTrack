@@ -1,4 +1,4 @@
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from datetime import datetime
 from enum import Enum
 
@@ -52,6 +52,8 @@ class Credits(Decimal):
 
     def __new__(cls, value):
         quantized = Decimal(value).quantize(TWODECIMALS, rounding=ROUND_HALF_UP)
+        if not quantized.is_finite():
+            raise InvalidOperation
         return super().__new__(cls, str(quantized))
 
     def _as_credits(self, value):
