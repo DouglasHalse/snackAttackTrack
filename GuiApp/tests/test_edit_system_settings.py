@@ -341,6 +341,8 @@ async def test_enum_setting_row_initial_display_falls_back_for_unknown_value(app
 async def test_open_for_payment_setup_scrolls_and_back_returns_to_return_screen(app):
     await login(app)
     screen = app.screenManager.get_screen("editSystemSettingsScreen")
+    scroll_view = screen.ids.settingsScrollView
+    scroll_view.scroll_y = 1.0
 
     screen.open_for_payment_setup(return_screen="mainUserPage")
     app.screenManager.transitionToScreen("editSystemSettingsScreen")
@@ -348,16 +350,19 @@ async def test_open_for_payment_setup_scrolls_and_back_returns_to_return_screen(
 
     assert screen._scroll_to_payment_on_enter is False
     await wait_for(
-        lambda: screen.ids.settingsScrollView.scroll_y < 1.0,
+        lambda: scroll_view.scroll_y < 1.0,
         message="settings screen did not scroll to the payment row",
     )
+    # on_leave resets the position, but a scroll_to animation still running
+    # would override it, so let the animation finish before leaving.
+    await wait_until_stable(lambda: scroll_view.scroll_y, frames=2)
 
     screen.ids.header.ids.backButton.dispatch("on_release")
     await wait_for_screen(app.screenManager, "mainUserPage")
 
     assert screen._return_screen == "adminScreen"
     assert screen._scroll_to_payment_on_enter is False
-    assert screen.ids.settingsScrollView.scroll_y == 1.0
+    assert scroll_view.scroll_y == 1.0
 
     # After the reset, the default path from the admin screen still returns there.
     app.screenManager.current_screen.ids.header.settings_button.dispatch("on_release")
