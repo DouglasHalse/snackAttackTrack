@@ -142,6 +142,28 @@ class TestModuleImport:
                 monkeypatch.setattr(platform, "system", lambda: "Windows")
                 importlib.reload(rfid_module)
 
+    def test_falls_back_to_mock_devices_when_hardware_imports_fail(self, caplog):
+        try:
+            with pytest.MonkeyPatch.context() as monkeypatch:
+                monkeypatch.setattr(platform, "system", lambda: "Linux")
+                monkeypatch.delenv("MOCK_RFID_READER", raising=False)
+                monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+                monkeypatch.setitem(sys.modules, "mfrc522", None)
+                monkeypatch.setitem(sys.modules, "RPi", None)
+                with caplog.at_level(logging.WARNING, logger="RFIDReader"):
+                    reloaded = importlib.reload(rfid_module)
+                assert reloaded.SimpleMFRC522.__module__ == rfid_module.__name__
+                assert reloaded.GPIO.__module__ == rfid_module.__name__
+                assert reloaded.SimpleMFRC522().read_id_no_block() is None
+                assert (
+                    "RFID hardware libraries not available; using mock devices"
+                    in caplog.messages
+                )
+        finally:
+            with pytest.MonkeyPatch.context() as monkeypatch:
+                monkeypatch.setattr(platform, "system", lambda: "Windows")
+                importlib.reload(rfid_module)
+
 
 class TestTriggerFakeRead:
     """Tests for triggerFakeRead guards and callback delivery."""

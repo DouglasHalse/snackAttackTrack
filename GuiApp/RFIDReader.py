@@ -34,20 +34,28 @@ def mock_gpio() -> bool:
     return False
 
 
-if mock_gpio():
-    # Fake class for emulation
-    class SimpleMFRC522:
+def _mock_mfrc_devices():
+    class MockSimpleMFRC522:
         def read_id_no_block(self):
             pass
 
-    class GPIO:
+    class MockGPIO:
         @staticmethod
         def cleanup():
             logger.debug("GPIO cleanup called")
 
+    return MockSimpleMFRC522, MockGPIO
+
+
+if mock_gpio():
+    SimpleMFRC522, GPIO = _mock_mfrc_devices()
 else:
-    from mfrc522 import SimpleMFRC522
-    from RPi import GPIO
+    try:
+        from mfrc522 import SimpleMFRC522
+        from RPi import GPIO
+    except ImportError:
+        logger.warning("RFID hardware libraries not available; using mock devices")
+        SimpleMFRC522, GPIO = _mock_mfrc_devices()
 
 
 class RFIDReader:
