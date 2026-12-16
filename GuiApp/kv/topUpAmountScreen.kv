@@ -28,84 +28,65 @@
                 Widget: # Vertical Spacer
                     size_hint_y: 0.4
                 Label:
-                    font_size: min(self.height/1.3, self.width/5)
+                    font_size: self.width / 5
                     size_hint_y: None
-                    height: self.texture_size[1]
+                    height: self.width / 2.15
                     bold: True
                     halign: 'center'
                     text: "Current \ncredits:"
                 Widget: # Vertical Spacer
                     size_hint_y: 0.1
-                TextInput:
+                ReadOnlyValue:
                     id: creditsCurrent
-                    disabled: True
-                    write_tab: False
-                    hint_text: "??"
-                    halign: "center"
-                    valign: "middle"
                     size_hint_y: None
                     height: self.width/3
                     font_size: self.height/1.5
                 Widget: # Vertical Spacer
                     size_hint_y: 0.4
-            GridLayout:
-                cols: 1
-                Label:
-                    font_size: min(self.height/1.3, self.width/5)
-                    bold: True
-                    text: "+"
+            Label:
+                font_size: self.width / 5
+                bold: True
+                text: "+"
             GridLayout:
                 cols: 1
                 Widget: # Vertical Spacer
                     size_hint_y: 0.4
                 Label:
-                    font_size: min(self.height/1.3, self.width/5)
+                    font_size: self.width / 5
                     size_hint_y: None
-                    height: self.texture_size[1]
+                    height: self.width / 2.15
                     bold: True
                     halign: 'center'
                     text: "Add \ncredits:"
                 Widget: # Vertical Spacer
                     size_hint_y: 0.1
-                TextInput:
+                EditableValue:
                     id: creditsToAdd
-                    write_tab: False
-                    multiline: False
                     hint_text: "0.00"
-                    input_filter: "currency"
-                    halign: "center"
-                    valign: "middle"
                     size_hint_y: None
                     height: self.width/3
                     font_size: self.height/1.5
                 Widget: # Vertical Spacer
                     size_hint_y: 0.4
-            GridLayout:
-                cols: 1
-                Label:
-                    font_size: min(self.height/1.3, self.width/5)
-                    bold: True
-                    text: "="
+            Label:
+                font_size: self.width / 5
+                bold: True
+                text: "="
             GridLayout:
                 cols: 1
                 Widget: # Vertical Spacer
                     size_hint_y: 0.4
                 Label:
-                    font_size: min(self.height/1.3, self.width/5)
+                    font_size: self.width / 5
                     size_hint_y: None
-                    height: self.texture_size[1]
+                    height: self.width / 2.15
                     bold: True
                     halign: 'center'
                     text: "Credits \nafterwards:"
                 Widget: # Vertical Spacer
                     size_hint_y: 0.1
-                TextInput:
+                ReadOnlyValue:
                     id: creditsAfterwards
-                    disabled: True
-                    write_tab: False
-                    hint_text: "??"
-                    halign: "center"
-                    valign: "middle"
                     size_hint_y: None
                     height: self.width/3
                     font_size: self.height/1.5
