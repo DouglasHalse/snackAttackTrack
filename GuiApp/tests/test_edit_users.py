@@ -1,6 +1,8 @@
 import pytest
 
 from app_types import Credits
+from tests.helpers import find_popup, wait_for
+from widgets.popups.errorMessagePopup import ErrorMessagePopup
 
 
 @pytest.mark.asyncio
@@ -377,6 +379,41 @@ async def test_edit_user_invalid_credits_rejected(app_with_only_users):
     assert app.screenManager.current == "editUserScreen"
 
     # Verify credits were not changed
+    user_after = app.screenManager.database.getPatronData(user_id)
+    assert user_after.totalCredits == original_credits
+
+
+@pytest.mark.asyncio
+async def test_edit_user_nan_credits_rejected(app_with_only_users):
+    """Test that NaN credits are rejected and do not change stored credits"""
+    app = app_with_only_users
+
+    user_id = app.screenManager.database.getPatronIdByCardId("987654321")
+    user = app.screenManager.database.getPatronData(user_id)
+    assert user is not None
+
+    app.screenManager.database.addCredits(user.patronId, Credits("50.00"))
+
+    user = app.screenManager.database.getPatronData(user_id)
+    original_credits = user.totalCredits
+
+    app.screenManager.get_screen("editUserScreen").user_to_edit = user
+    app.screenManager.current = "editUserScreen"
+
+    edit_screen = app.screenManager.current_screen
+    edit_screen.ids.creditsInput.setText("NaN")
+
+    edit_screen.onConfirm()
+
+    await wait_for(
+        lambda: find_popup(ErrorMessagePopup) is not None,
+        message="error popup did not open",
+    )
+    popup = find_popup(ErrorMessagePopup)
+    assert popup.ids.errorMessagePopupLabel.text == "Credits must be a valid number"
+    popup.dismiss(animation=False)
+
+    assert app.screenManager.current == "editUserScreen"
     user_after = app.screenManager.database.getPatronData(user_id)
     assert user_after.totalCredits == original_credits
 

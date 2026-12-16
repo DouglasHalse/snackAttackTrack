@@ -108,6 +108,15 @@ async def wait_until_stable(read, frames=3, timeout=3.0, message=None):
         last_value = value
 
 
+def find_popup(popup_class):
+    """Return the open popup of ``popup_class`` attached to the window, if any."""
+    from kivy.core.window import Window
+
+    return next(
+        (child for child in Window.children if isinstance(child, popup_class)), None
+    )
+
+
 async def wait_for_screen(screen_manager, name, timeout=5.0):
     """Wait until the screen manager shows ``name`` with no active transition."""
 

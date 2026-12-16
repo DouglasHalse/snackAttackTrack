@@ -3,6 +3,9 @@ import logging
 import pytest
 
 from app_types import Credits
+from tests.helpers import find_popup, wait_for
+from widgets.popups.errorMessagePopup import ErrorMessagePopup
+
 from GuiApp.widgets.editSnacksScreen import EditSnacksScreen
 
 
@@ -329,6 +332,32 @@ async def test_edit_snack_change_to_negative_price_rejected(
 
     # Should navigate back to edit snacks screen
     assert app_on_edit_snack_screen.screenManager.current == "editSnackScreen"
+
+
+@pytest.mark.asyncio
+async def test_edit_snack_change_to_nan_price_rejected(
+    app_on_edit_snack_screen,
+):
+    """Test that changing snack price to NaN is rejected and does not update database"""
+
+    edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
+    snack_id = edit_snack_screen.snack_to_edit.snackId
+    old_price = edit_snack_screen.snack_to_edit.pricePerItem
+
+    edit_snack_screen.ids.snackPriceInput.setText("NaN")
+    edit_snack_screen.ids.confirmButton.dispatch("on_release")
+
+    await wait_for(
+        lambda: find_popup(ErrorMessagePopup) is not None,
+        message="error popup did not open",
+    )
+    popup = find_popup(ErrorMessagePopup)
+    assert popup.ids.errorMessagePopupLabel.text == "Price must be a number"
+    popup.dismiss(animation=False)
+
+    assert app_on_edit_snack_screen.screenManager.current == "editSnackScreen"
+    snack_after = app_on_edit_snack_screen.screenManager.database.getSnack(snack_id)
+    assert snack_after.pricePerItem == old_price
 
 
 @pytest.mark.asyncio

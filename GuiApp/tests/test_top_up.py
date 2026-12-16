@@ -3,7 +3,8 @@ import pytest
 from kivy.core.window import Window
 
 from app_types import Credits
-from tests.helpers import wait_for
+from tests.helpers import find_popup, wait_for
+from widgets.popups.errorMessagePopup import ErrorMessagePopup
 
 from GuiApp.widgets.settingsManager import SettingName
 
@@ -165,6 +166,41 @@ async def test_negative_amount_selected(app_with_only_users):
     )
 
     assert app_with_only_users.screenManager.current == "topUpAmountScreen"
+
+
+@pytest.mark.asyncio
+async def test_nan_amount_selected(app_with_only_users):
+    app = app_with_only_users
+
+    app.screenManager.RFIDReader.triggerFakeRead(card_id="123456789")
+    assert app.screenManager.current == "mainUserPage"
+
+    app.screenManager.current_screen.ids.topUpOption.dispatch("on_release")
+    assert app.screenManager.current == "topUpAmountScreen"
+
+    patron_id = app.screenManager.database.getPatronIdByCardId("123456789")
+    original_credits = app.screenManager.database.getPatronData(patron_id).totalCredits
+
+    screen = app.screenManager.current_screen
+    screen.ids.creditsToAdd.text = "NaN"
+
+    assert screen.ids.creditsAfterwards.text == f"{original_credits:.2f}"
+
+    screen.ids.continueButton.dispatch("on_release")
+
+    await wait_for(
+        lambda: find_popup(ErrorMessagePopup) is not None,
+        message="error popup did not open",
+    )
+    popup = find_popup(ErrorMessagePopup)
+    assert popup.ids.errorMessagePopupLabel.text == "Credits must be a number"
+    popup.dismiss(animation=False)
+
+    assert app.screenManager.current == "topUpAmountScreen"
+    assert (
+        app.screenManager.database.getPatronData(patron_id).totalCredits
+        == original_credits
+    )
 
 
 @pytest.mark.asyncio
