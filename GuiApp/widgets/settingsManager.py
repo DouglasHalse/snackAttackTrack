@@ -1,7 +1,9 @@
+import inspect
 import json
 import os
+import weakref
 from enum import Enum
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, List
 
 from logger import get_logger
 
@@ -57,7 +59,7 @@ class SettingsManager:
     def __init__(self, file_path):
         self.file_path = file_path
         self.settings = {}
-        self.callbacks: Dict[str, Callable[[Any], None]] = {}
+        self.callbacks: Dict[str, List[Any]] = {}
         self.load_settings()
 
     def _add_setting(
@@ -222,14 +224,29 @@ class SettingsManager:
             self.save_settings()
             self._notify_setting_change(key, self.settings[key.value]["value"])
 
+    @staticmethod
+    def _resolve_callback(entry):
+        if isinstance(entry, weakref.WeakMethod):
+            return entry()
+        return entry
+
     def register_on_setting_change_callback(
         self, settingName: SettingName, callback: Callable[[Any], None]
     ):
-        self.callbacks[settingName.value] = callback
+        callbacks = self.callbacks.setdefault(settingName.value, [])
+        callbacks[:] = [
+            entry for entry in callbacks if self._resolve_callback(entry) is not None
+        ]
+        # Bound methods are held weakly so discarded owners are not leaked.
+        entry = weakref.WeakMethod(callback) if inspect.ismethod(callback) else callback
+        if entry not in callbacks:
+            callbacks.append(entry)
 
     def _notify_setting_change(self, settingName: SettingName, value):
-        if settingName.value in self.callbacks:
-            self.callbacks[settingName.value](value)
+        for entry in list(self.callbacks.get(settingName.value, [])):
+            callback = self._resolve_callback(entry)
+            if callback is not None:
+                callback(value)
 
     def is_payment_method_ready(self) -> bool:
         """Check whether the currently selected payment method is fully configured."""

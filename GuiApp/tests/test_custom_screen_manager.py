@@ -2,7 +2,9 @@
 
 # pylint: disable=protected-access,redefined-outer-name
 
+import gc
 import logging
+import weakref
 from types import SimpleNamespace
 
 import pytest
@@ -208,9 +210,14 @@ async def test_reset_idle_timer_cancels_old_timer_when_settings_fail(
     app_with_only_users, monkeypatch, caplog
 ):
     screen_manager = app_with_only_users.screenManager
+    screen_manager.settingsManager.set_setting_value(
+        settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER, value=True
+    )
     _login_patron(app_with_only_users)
     timer_before = screen_manager.log_out_timer
+    debug_event = screen_manager._idle_display_event
     assert timer_before is not None
+    assert debug_event is not None
     assert screen_manager._logout_deadline > 0
 
     def _raise(*_args, **_kwargs):
@@ -224,7 +231,37 @@ async def test_reset_idle_timer_cancels_old_timer_when_settings_fail(
     assert screen_manager.log_out_timer is None
     assert screen_manager._logout_deadline == 0
     assert timer_before not in Clock.get_events()
+    assert screen_manager._idle_display_event is None
+    assert debug_event not in Clock.get_events()
+    assert screen_manager.idle_timer_remaining == 0
     assert "Failed to reset the auto-logout timer" in caplog.messages
+
+
+@pytest.mark.asyncio
+async def test_reset_idle_timer_stops_debug_display_when_auto_logout_disabled(
+    app_with_only_users,
+):
+    screen_manager = app_with_only_users.screenManager
+    settings_manager = screen_manager.settingsManager
+    settings_manager.set_setting_value(
+        settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER, value=True
+    )
+    _login_patron(app_with_only_users)
+    debug_event = screen_manager._idle_display_event
+    assert debug_event is not None
+
+    # Disable without going through the change callback to leave a stale countdown.
+    settings_manager.settings[SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE.value][
+        "value"
+    ] = False
+
+    screen_manager._reset_idle_timer()
+
+    assert screen_manager.log_out_timer is None
+    assert screen_manager._logout_deadline == 0
+    assert screen_manager._idle_display_event is None
+    assert debug_event not in Clock.get_events()
+    assert screen_manager.idle_timer_remaining == 0
 
 
 @pytest.mark.asyncio
@@ -347,11 +384,177 @@ async def test_start_debug_display_requires_future_deadline(app_with_only_users)
     screen_manager.settingsManager.set_setting_value(
         settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER, value=True
     )
+    screen_manager.idle_timer_remaining = 12.0
     screen_manager._logout_deadline = Clock.get_time() - 1.0
 
     screen_manager._start_debug_display()
 
     assert screen_manager._idle_display_event is None
+    assert screen_manager.idle_timer_remaining == 0
+
+
+@pytest.mark.asyncio
+async def test_start_debug_display_clears_event_when_settings_fail(
+    app_with_only_users, monkeypatch
+):
+    screen_manager = app_with_only_users.screenManager
+    settings_manager = screen_manager.settingsManager
+    settings_manager.set_setting_value(
+        settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER, value=True
+    )
+    screen_manager._logout_deadline = Clock.get_time() + 30.0
+    screen_manager._start_debug_display()
+    debug_event = screen_manager._idle_display_event
+    assert debug_event is not None
+
+    def _raise(*_args, **_kwargs):
+        raise RuntimeError("settings unavailable")
+
+    monkeypatch.setattr(settings_manager, "get_setting_value", _raise)
+
+    with pytest.raises(RuntimeError, match="settings unavailable"):
+        screen_manager._start_debug_display()
+
+    assert screen_manager._idle_display_event is None
+    assert debug_event not in Clock.get_events()
+    assert screen_manager.idle_timer_remaining == 0
+
+
+@pytest.mark.asyncio
+async def test_disabling_auto_logout_stops_timer_and_debug_display(
+    app_with_only_users,
+):
+    screen_manager = app_with_only_users.screenManager
+    settings_manager = screen_manager.settingsManager
+    settings_manager.set_setting_value(
+        settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER, value=True
+    )
+    _login_patron(app_with_only_users)
+    timer = screen_manager.log_out_timer
+    debug_event = screen_manager._idle_display_event
+    assert timer is not None
+    assert debug_event is not None
+
+    settings_manager.set_setting_value(
+        settingName=SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, value=False
+    )
+
+    assert screen_manager.getCurrentPatron() is not None
+    assert screen_manager.log_out_timer is None
+    assert timer not in Clock.get_events()
+    assert screen_manager._idle_display_event is None
+    assert debug_event not in Clock.get_events()
+    assert screen_manager._logout_deadline == 0
+    assert screen_manager.idle_timer_remaining == 0
+
+    screen_manager._reset_idle_timer()
+
+    assert screen_manager.getCurrentPatron() is not None
+    assert screen_manager.log_out_timer is None
+    assert screen_manager._idle_display_event is None
+
+
+@pytest.mark.asyncio
+async def test_reenabling_auto_logout_restarts_timer_and_debug_display(
+    app_with_only_users,
+):
+    screen_manager = app_with_only_users.screenManager
+    settings_manager = screen_manager.settingsManager
+    settings_manager.set_setting_value(
+        settingName=SettingName.DEBUG_AUTO_LOGOUT_TIMER, value=True
+    )
+    _login_patron(app_with_only_users)
+    settings_manager.set_setting_value(
+        settingName=SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, value=False
+    )
+    assert screen_manager.log_out_timer is None
+
+    settings_manager.set_setting_value(
+        settingName=SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, value=True
+    )
+
+    assert screen_manager.log_out_timer is not None
+    assert screen_manager._logout_deadline > Clock.get_time()
+    assert screen_manager._idle_display_event is not None
+    assert screen_manager.idle_timer_remaining > 0
+
+
+@pytest.mark.asyncio
+async def test_enabling_auto_logout_without_patron_does_not_schedule(
+    app_with_only_users,
+):
+    screen_manager = app_with_only_users.screenManager
+    settings_manager = screen_manager.settingsManager
+    settings_manager.set_setting_value(
+        settingName=SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, value=False
+    )
+
+    settings_manager.set_setting_value(
+        settingName=SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, value=True
+    )
+
+    assert screen_manager.getCurrentPatron() is None
+    assert screen_manager.log_out_timer is None
+    assert screen_manager._idle_display_event is None
+
+
+@pytest.mark.asyncio
+async def test_auto_logout_callbacks_registered_once_per_manager(
+    app_with_only_users,
+):
+    screen_manager = app_with_only_users.screenManager
+    settings_manager = screen_manager.settingsManager
+    callback_names = (
+        SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE.value,
+        SettingName.DEBUG_AUTO_LOGOUT_TIMER.value,
+    )
+    before = {name: len(settings_manager.callbacks[name]) for name in callback_names}
+
+    _login_patron(app_with_only_users)
+    screen_manager._reset_idle_timer()
+    screen_manager.logout()
+    screen_manager._reset_idle_timer()
+
+    after = {name: len(settings_manager.callbacks[name]) for name in callback_names}
+    assert after == before
+    auto_logout_callbacks = [
+        settings_manager._resolve_callback(entry)
+        for entry in settings_manager.callbacks[
+            SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE.value
+        ]
+    ]
+    debug_callbacks = [
+        settings_manager._resolve_callback(entry)
+        for entry in settings_manager.callbacks[
+            SettingName.DEBUG_AUTO_LOGOUT_TIMER.value
+        ]
+    ]
+    assert screen_manager._on_auto_logout_setting_changed in auto_logout_callbacks
+    assert len(auto_logout_callbacks) >= 2
+    assert screen_manager._on_debug_timer_setting_changed in debug_callbacks
+
+
+@pytest.mark.asyncio
+async def test_discarded_screen_manager_callbacks_are_not_kept_alive(
+    kivy_app, tmp_path, monkeypatch
+):
+    screen_manager = _make_isolated_screen_manager(kivy_app, tmp_path, monkeypatch)
+    settings_manager = screen_manager.settingsManager
+    manager_ref = weakref.ref(screen_manager)
+    csm_module._screen_manager_ref = kivy_app.screenManager
+
+    del screen_manager
+    gc.collect()
+
+    assert manager_ref() is None
+    for name in (
+        SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE,
+        SettingName.DEBUG_AUTO_LOGOUT_TIMER,
+    ):
+        assert all(
+            settings_manager._resolve_callback(entry) is None
+            for entry in settings_manager.callbacks[name.value]
+        )
 
 
 @pytest.mark.asyncio

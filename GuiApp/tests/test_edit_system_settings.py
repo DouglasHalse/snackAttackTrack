@@ -265,7 +265,7 @@ async def test_log_level_change_falls_back_to_info_for_unknown_level(app):
     snapshot = snapshot_log_levels()
 
     try:
-        callback = settings.callbacks[SettingName.LOG_LEVEL.value]
+        callback = settings.callbacks[SettingName.LOG_LEVEL.value][0]
         callback("NOT_A_LEVEL")
 
         assert logging.getLogger().level == logging.INFO
