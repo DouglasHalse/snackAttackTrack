@@ -75,3 +75,25 @@ def test_mod():
 def test_rmod():
     assert 10 % Credits("3.00") == Credits("1.00")
     assert isinstance(10 % Credits("3.00"), Credits)
+
+
+def test_rsub():
+    result = 10 - Credits("3.50")
+    assert result == Credits("6.50")
+    assert isinstance(result, Credits)
+
+
+def test_rtruediv():
+    result = 10 / Credits("4.00")
+    assert result == Credits("2.50")
+    assert isinstance(result, Credits)
+
+
+def test_rtruediv_rounds_half_up():
+    assert 10 / Credits("3.00") == Credits("3.33")
+
+
+def test_from_hundredths_none():
+    result = Credits.from_hundredths(None)
+    assert result == Credits("0.00")
+    assert isinstance(result, Credits)
