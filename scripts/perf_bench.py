@@ -15,8 +15,9 @@ See docs/performance.md for metric definitions and caveats.
 """
 
 # Kivy and application imports are deliberately deferred to the child process
-# so the parent (compare mode) never imports Kivy or opens a window.
-# pylint: disable=import-outside-toplevel,too-many-lines,too-many-locals
+# so the parent (compare mode) never imports Kivy or opens a window. The Kivy
+# bootstrap mirrors GuiApp/tests/conftest.py on purpose.
+# pylint: disable=import-outside-toplevel,too-many-lines,too-many-locals,duplicate-code
 
 import argparse
 import json
