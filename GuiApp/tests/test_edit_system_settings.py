@@ -263,15 +263,14 @@ async def test_log_level_selection_updates_root_logger_and_persists(app):
 async def test_log_level_change_falls_back_to_info_for_unknown_level(app):
     settings = app.screenManager.settingsManager
     snapshot = snapshot_log_levels()
-    original_value = settings.get_setting_value(SettingName.LOG_LEVEL)
 
     try:
-        settings.set_setting_value(SettingName.LOG_LEVEL, "NOT_A_LEVEL")
+        callback = settings.callbacks[SettingName.LOG_LEVEL.value]
+        callback("NOT_A_LEVEL")
 
         assert logging.getLogger().level == logging.INFO
         assert handler_levels() == [logging.INFO] * len(logging.getLogger().handlers)
     finally:
-        settings.set_setting_value(SettingName.LOG_LEVEL, original_value)
         restore_log_levels(snapshot)
 
 
