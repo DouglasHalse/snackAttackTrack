@@ -54,6 +54,8 @@ class LoginScreen(Screen):
         self._screen_active = False
         self._letter_widget_map = {}
         self._alphabet_scroll_event = None
+        self._user_signature = None
+        self._user_widgets = []
 
     def on_pre_enter(self, *args):
         self._screen_active = True
@@ -92,6 +94,7 @@ class LoginScreen(Screen):
             self._alphabet_scroll_event.cancel()
             self._alphabet_scroll_event = None
         self.ids["scrollView"].unbind(on_scroll_move=self._on_user_list_scrolled)
+        # Detach the tiles but keep them cached for the next visit.
         self.ids["LoginScreenUserGridLayout"].clear_widgets()
         return super().on_leave(*args)
 
@@ -126,17 +129,44 @@ class LoginScreen(Screen):
 
     def AddUsersToLoginScreen(self):
         userDataList = self.manager.database.getAllPatrons()
-        self._letter_widget_map.clear()
         if userDataList:
             userDataList.sort(key=lambda u: u.firstName.lower())
-            for userData in userDataList:
-                widget = LoginScreenUserWidget(
-                    userData=userData, screenManager=self.manager
-                )
-                self.ids["LoginScreenUserGridLayout"].add_widget(widget)
-                first_letter = userData.firstName[0].upper()
-                if first_letter not in self._letter_widget_map:
-                    self._letter_widget_map[first_letter] = widget
+        signature = tuple(
+            (userData.patronId, userData.firstName, userData.lastName)
+            for userData in userDataList
+        )
+        if signature == self._user_signature and len(self._user_widgets) == len(
+            signature
+        ):
+            self._attach_cached_users()
+            return
+        self._rebuild_user_screen(userDataList, signature)
+
+    def _attach_cached_users(self):
+        grid = self.ids["LoginScreenUserGridLayout"]
+        attached = set(grid.children)
+        for tile in self._user_widgets:
+            if tile not in attached:
+                grid.add_widget(tile)
+        self._rebuild_letter_map()
+
+    def _rebuild_letter_map(self):
+        self._letter_widget_map.clear()
+        for tile in self._user_widgets:
+            first_letter = tile.first_name[0].upper()
+            if first_letter not in self._letter_widget_map:
+                self._letter_widget_map[first_letter] = tile
+
+    def _rebuild_user_screen(self, userDataList, signature):
+        grid = self.ids["LoginScreenUserGridLayout"]
+        grid.clear_widgets()
+        self._user_widgets = []
+        for userData in userDataList:
+            tile = LoginScreenUserWidget(userData=userData, screenManager=self.manager)
+            grid.add_widget(tile)
+            self._user_widgets.append(tile)
+        self._rebuild_letter_map()
+        self._user_signature = signature
 
     def _on_user_list_scrolled(self, scroll_view, touch, *args):
         # touch.ox is the origin x at touch-down, touch.x is current.
