@@ -104,33 +104,38 @@ class DatabaseMigrator:
             current_version + 1, DatabaseMigrator.CURRENT_SCHEMA_VERSION + 1
         ):
             method = getattr(DatabaseMigrator, f"migration_{version}", None)
-            if method:
-                description = DatabaseMigrator.SCHEMA_VERSIONS.get(version, "Unknown")
-                logger.info(
-                    'Running migration v%d: "%s"',
+            if method is None:
+                logger.warning(
+                    "No migration method found for version %d; skipping", version
+                )
+                continue
+            description = DatabaseMigrator.SCHEMA_VERSIONS.get(version, "Unknown")
+            logger.info(
+                'Running migration v%d: "%s"',
+                version,
+                description,
+            )
+            try:
+                method(connection, cursor)
+            except Exception as e:
+                logger.critical(
+                    "Migration v%d FAILED: %s",
                     version,
-                    description,
+                    e,
+                    exc_info=True,
                 )
-                try:
-                    method(connection, cursor)
-                except Exception as e:
-                    logger.critical(
-                        "Migration v%d FAILED: %s",
-                        version,
-                        e,
-                        exc_info=True,
-                    )
-                    raise
-                cursor.execute(
-                    "UPDATE settings SET value = ? WHERE name = 'schema_version'",
-                    (version,),
-                )
-                connection.commit()
-                logger.info("Migration v%d completed successfully", version)
+                raise
+            cursor.execute(
+                "UPDATE settings SET value = ? WHERE name = 'schema_version'",
+                (version,),
+            )
+            connection.commit()
+            logger.info("Migration v%d completed successfully", version)
 
+        stored_version = DatabaseMigrator.get_stored_database_version(cursor)
         logger.info(
             "Migration complete: database now at version %d",
-            DatabaseMigrator.CURRENT_SCHEMA_VERSION,
+            stored_version,
         )
 
     @staticmethod

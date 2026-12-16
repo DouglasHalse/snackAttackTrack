@@ -67,6 +67,7 @@ class SettingsManager:
         datatype: SettingDataType,
         min_value=None,
         max_value=None,
+        allowed_values=None,
     ):
         if settingName.value not in self.settings:
             setting = {
@@ -78,7 +79,11 @@ class SettingsManager:
                 setting["min_value"] = min_value
             if max_value is not None:
                 setting["max_value"] = max_value
+            if allowed_values is not None:
+                setting["allowed_values"] = allowed_values
             self.settings[settingName.value] = setting
+        elif allowed_values is not None:
+            self.settings[settingName.value]["allowed_values"] = allowed_values
 
     def add_bool_setting(self, settingName: SettingName, default: bool):
         if not isinstance(default, bool):
@@ -92,7 +97,7 @@ class SettingsManager:
         min_value: float,
         max_value: float,
     ):
-        if not isinstance(default, (float, int)):
+        if isinstance(default, bool) or not isinstance(default, (float, int)):
             raise ValueError(f"Default for '{settingName.value}' must be a number")
         self._add_setting(
             settingName, default, SettingDataType.FLOAT, min_value, max_value
@@ -101,7 +106,7 @@ class SettingsManager:
     def add_int_setting(
         self, settingName: SettingName, default: int, min_value: int, max_value: int
     ):
-        if not isinstance(default, int):
+        if isinstance(default, bool) or not isinstance(default, int):
             raise ValueError(f"Default for '{settingName.value}' must be an int")
         self._add_setting(
             settingName, default, SettingDataType.INT, min_value, max_value
@@ -118,7 +123,13 @@ class SettingsManager:
                 f"Default for '{settingName.value}' must be a member of "
                 f"{enum_type.__name__}"
             )
-        self._add_setting(settingName, default.value, SettingDataType.ENUM)
+        allowed_values = [member.value for member in enum_type]
+        self._add_setting(
+            settingName,
+            default.value,
+            SettingDataType.ENUM,
+            allowed_values=allowed_values,
+        )
 
     def get_setting_value(self, settingName: SettingName):
         return self.settings[settingName.value]["value"]
@@ -135,45 +146,43 @@ class SettingsManager:
             )
         return setting["min_value"] <= value <= setting["max_value"]
 
+    def _validate_value(self, settingName: SettingName, setting, value):
+        name = get_presentable_setting_name(settingName)
+        datatype = setting["datatype"]
+
+        if datatype in (SettingDataType.INT.value, SettingDataType.FLOAT.value):
+            min_value = setting["min_value"]
+            max_value = setting["max_value"]
+            if datatype == SettingDataType.INT.value:
+                expected_type = int
+                type_name = "an integer"
+            else:
+                expected_type = (float, int)
+                type_name = "a float"
+            if isinstance(value, bool) or not isinstance(value, expected_type):
+                raise ValueError(f"Value for {name} must be {type_name}")
+            if not self.is_value_within_range(settingName, value):
+                raise ValueError(
+                    f"Value for {name} must be between {min_value} and {max_value}"
+                )
+            return
+
+        if datatype == SettingDataType.BOOL.value and not isinstance(value, bool):
+            raise ValueError(f"Value for {name} must be a boolean")
+
+        if datatype == SettingDataType.STRING.value and not isinstance(value, str):
+            raise ValueError(f"Value for {name} must be a string")
+
+        if datatype == SettingDataType.ENUM.value:
+            allowed_values = setting.get("allowed_values")
+            if allowed_values is not None and value not in allowed_values:
+                raise ValueError(f"Value for {name} must be one of {allowed_values}")
+
     def set_setting_value(self, settingName: SettingName, value):
         if settingName.value in self.settings:
             old_value = self.settings[settingName.value].get("value", None)
             setting = self.settings[settingName.value]
-            datatype = setting["datatype"]
-
-            if datatype == SettingDataType.INT.value:
-                min_value = setting["min_value"]
-                max_value = setting["max_value"]
-                if not isinstance(value, int):
-                    raise ValueError(
-                        f"Value for {get_presentable_setting_name(settingName)} must be an integer"
-                    )
-                if not self.is_value_within_range(settingName, value):
-                    raise ValueError(
-                        f"Value for {get_presentable_setting_name(settingName)} must be between {min_value} and {max_value}"
-                    )
-            elif datatype == SettingDataType.FLOAT.value:
-                min_value = setting["min_value"]
-                max_value = setting["max_value"]
-                if not isinstance(value, (float, int)):
-                    raise ValueError(
-                        f"Value for {get_presentable_setting_name(settingName)} must be a float"
-                    )
-                if not self.is_value_within_range(settingName, value):
-                    raise ValueError(
-                        f"Value for {get_presentable_setting_name(settingName)} must be between {min_value} and {max_value}"
-                    )
-            elif datatype == SettingDataType.BOOL.value:
-                if not isinstance(value, bool):
-                    raise ValueError(
-                        f"Value for {get_presentable_setting_name(settingName)} must be a boolean"
-                    )
-            elif datatype == SettingDataType.STRING.value:
-                if not isinstance(value, str):
-                    raise ValueError(
-                        f"Value for {get_presentable_setting_name(settingName)} must be a string"
-                    )
-
+            self._validate_value(settingName, setting, value)
             self.settings[settingName.value]["value"] = value
             logger.info(
                 "Setting '%s' changed: '%s' -> '%s'",

@@ -884,15 +884,26 @@ def test_create_backup_logs_and_reraises_on_failure(tmp_path, caplog):
 
 
 def test_migrate_database_skips_missing_migration_method(
-    version_2_database, monkeypatch, tmp_path
+    version_2_database, monkeypatch, tmp_path, caplog
 ):
     monkeypatch.chdir(tmp_path)
     conn, cursor = version_2_database
     monkeypatch.delattr(DatabaseMigrator, "migration_3")
 
-    DatabaseMigrator.migrate_database(conn, cursor)
+    with caplog.at_level(logging.INFO, logger="GuiApp.DatabaseMigrator"):
+        DatabaseMigrator.migrate_database(conn, cursor)
 
     assert DatabaseMigrator.get_stored_database_version(cursor) == 2
+    assert any(
+        record.levelno == logging.WARNING
+        and "No migration method found for version 3; skipping" in record.getMessage()
+        for record in caplog.records
+    )
+    assert any(
+        record.levelno == logging.INFO
+        and "Migration complete: database now at version 2" in record.getMessage()
+        for record in caplog.records
+    )
 
 
 def test_migrate_database_logs_critical_and_reraises(

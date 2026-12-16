@@ -431,10 +431,22 @@ def test_add_float_setting_rejects_non_numeric_default(settings_manager):
         settings_manager.add_float_setting(SettingName.SPILL_FACTOR, "1.0", 0.0, 10.0)
 
 
+def test_add_float_setting_rejects_bool_default(settings_manager):
+    with pytest.raises(ValueError, match="must be a number"):
+        settings_manager.add_float_setting(SettingName.SPILL_FACTOR, True, 0.0, 10.0)
+
+
 def test_add_int_setting_rejects_non_int_default(settings_manager):
     with pytest.raises(ValueError, match="must be an int"):
         settings_manager.add_int_setting(
             SettingName.DEBUG_AUTO_LOGOUT_TIMER, 5.0, 1, 10
+        )
+
+
+def test_add_int_setting_rejects_bool_default(settings_manager):
+    with pytest.raises(ValueError, match="must be an int"):
+        settings_manager.add_int_setting(
+            SettingName.DEBUG_AUTO_LOGOUT_TIMER, True, 1, 10
         )
 
 
@@ -460,6 +472,18 @@ def test_set_int_setting_rejects_non_integer(settings_manager):
         settings_manager.set_setting_value(SettingName.DEBUG_AUTO_LOGOUT_TIMER, "7")
 
 
+def test_set_int_setting_rejects_bool_value(settings_manager):
+    settings_manager.add_int_setting(SettingName.DEBUG_AUTO_LOGOUT_TIMER, 5, 1, 10)
+    with pytest.raises(ValueError, match="must be an integer"):
+        settings_manager.set_setting_value(SettingName.DEBUG_AUTO_LOGOUT_TIMER, True)
+
+
+def test_set_float_setting_rejects_bool_value(settings_manager):
+    settings_manager.add_float_setting(SettingName.SPILL_FACTOR, 1.0, 0.0, 10.0)
+    with pytest.raises(ValueError, match="must be a float"):
+        settings_manager.set_setting_value(SettingName.SPILL_FACTOR, True)
+
+
 def test_set_int_setting_rejects_out_of_range(settings_manager):
     settings_manager.add_int_setting(SettingName.DEBUG_AUTO_LOGOUT_TIMER, 5, 1, 10)
     with pytest.raises(ValueError, match="must be between 1 and 10"):
@@ -478,6 +502,55 @@ def test_set_string_setting_rejects_non_string_value(settings_manager):
     settings_manager.add_string_setting(SettingName.PAYMENT_SWISH_NUMBER, "0723071057")
     with pytest.raises(ValueError, match="must be a string"):
         settings_manager.set_setting_value(SettingName.PAYMENT_SWISH_NUMBER, 123)
+
+
+def test_add_enum_setting_stores_allowed_values(settings_manager):
+    settings_manager.add_enum_setting(
+        SettingName.LOG_LEVEL, SampleEnum.FIRST, SampleEnum
+    )
+
+    assert settings_manager.settings[SettingName.LOG_LEVEL.value]["allowed_values"] == [
+        "first",
+        "second",
+    ]
+    settings_manager.set_setting_value(SettingName.LOG_LEVEL, SampleEnum.SECOND.value)
+    assert settings_manager.get_setting_value(SettingName.LOG_LEVEL) == "second"
+
+
+def test_set_enum_setting_rejects_unknown_value(settings_manager):
+    settings_manager.add_enum_setting(
+        SettingName.LOG_LEVEL, SampleEnum.FIRST, SampleEnum
+    )
+
+    with pytest.raises(ValueError, match="must be one of"):
+        settings_manager.set_setting_value(SettingName.LOG_LEVEL, "third")
+
+    assert settings_manager.get_setting_value(SettingName.LOG_LEVEL) == "first"
+
+
+def test_add_enum_setting_backfills_allowed_values_for_loaded_setting(settings_file):
+    legacy_settings = {
+        SettingName.LOG_LEVEL.value: {
+            "value": "second",
+            "default_value": "first",
+            "datatype": "enum",
+        }
+    }
+    with open(settings_file, "w", encoding="utf-8") as file:
+        json.dump(legacy_settings, file)
+
+    settings_manager = SettingsManager(settings_file)
+    settings_manager.add_enum_setting(
+        SettingName.LOG_LEVEL, SampleEnum.FIRST, SampleEnum
+    )
+
+    assert settings_manager.get_setting_value(SettingName.LOG_LEVEL) == "second"
+    assert settings_manager.settings[SettingName.LOG_LEVEL.value]["allowed_values"] == [
+        "first",
+        "second",
+    ]
+    with pytest.raises(ValueError, match="must be one of"):
+        settings_manager.set_setting_value(SettingName.LOG_LEVEL, "third")
 
 
 def test_set_unknown_setting_raises_key_error(settings_manager):
