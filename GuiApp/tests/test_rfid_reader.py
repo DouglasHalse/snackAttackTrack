@@ -164,6 +164,49 @@ class TestModuleImport:
                 monkeypatch.setattr(platform, "system", lambda: "Windows")
                 importlib.reload(rfid_module)
 
+    @pytest.mark.parametrize(
+        ("failing_module", "error_source"),
+        [
+            ("mfrc522", "raise RuntimeError('driver initialization failed')\n"),
+            (
+                "RPi",
+                "raise RuntimeError('This module can only be run on a Raspberry Pi!')\n",
+            ),
+            ("RPi", "raise OSError('libgpiod shared library is missing')\n"),
+        ],
+    )
+    def test_falls_back_to_mock_devices_when_hardware_import_raises_non_import_error(
+        self, tmp_path, caplog, failing_module, error_source
+    ):
+        modules = {
+            "mfrc522": "class SimpleMFRC522:\n    pass\n",
+            "RPi": "class GPIO:\n    pass\n",
+        }
+        modules[failing_module] = error_source
+        for name, source in modules.items():
+            (tmp_path / f"{name}.py").write_text(source, encoding="utf-8")
+
+        try:
+            with pytest.MonkeyPatch.context() as monkeypatch:
+                monkeypatch.setattr(platform, "system", lambda: "Linux")
+                monkeypatch.delenv("MOCK_RFID_READER", raising=False)
+                monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+                monkeypatch.syspath_prepend(str(tmp_path))
+                monkeypatch.delitem(sys.modules, "mfrc522", raising=False)
+                monkeypatch.delitem(sys.modules, "RPi", raising=False)
+                with caplog.at_level(logging.WARNING, logger="RFIDReader"):
+                    reloaded = importlib.reload(rfid_module)
+                assert reloaded.SimpleMFRC522.__module__ == rfid_module.__name__
+                assert reloaded.GPIO.__module__ == rfid_module.__name__
+                assert (
+                    "RFID hardware libraries not available; using mock devices"
+                    in caplog.messages
+                )
+        finally:
+            with pytest.MonkeyPatch.context() as monkeypatch:
+                monkeypatch.setattr(platform, "system", lambda: "Windows")
+                importlib.reload(rfid_module)
+
 
 class TestTriggerFakeRead:
     """Tests for triggerFakeRead guards and callback delivery."""
@@ -381,3 +424,64 @@ class TestReaderThread:
         reader = RFIDReader()
         reader.stop()
         assert not cleanup_calls
+
+    def test_constructor_failure_logs_and_cleans_up_gpio(self, monkeypatch, caplog):
+        monkeypatch.setattr(platform, "system", lambda: "Linux")
+        gpio_cls, cleanup_calls = _recording_gpio_class()
+        monkeypatch.setattr(rfid_module, "GPIO", gpio_cls)
+
+        class FailingMFRC522:
+            def __init__(self):
+                raise RuntimeError("RFID hardware not responding")
+
+        monkeypatch.setattr(rfid_module, "SimpleMFRC522", FailingMFRC522)
+        reader = RFIDReader()
+        with caplog.at_level(logging.ERROR, logger="RFIDReader"):
+            reader.start(lambda card_id: None)
+            reader.reader_thread.join(timeout=5)
+        assert not reader.reader_thread.is_alive()
+        assert "RFID runtime error: RFID hardware not responding" in caplog.messages
+        assert cleanup_calls == [True]
+        reader.stop()
+        assert cleanup_calls == [True]
+
+    def test_unexpected_constructor_failure_still_cleans_up_gpio(self, monkeypatch):
+        monkeypatch.setattr(platform, "system", lambda: "Linux")
+        gpio_cls, cleanup_calls = _recording_gpio_class()
+        monkeypatch.setattr(rfid_module, "GPIO", gpio_cls)
+        errors = []
+        monkeypatch.setattr(rfid_module.threading, "excepthook", errors.append)
+
+        class BrokenMFRC522:
+            def __init__(self):
+                raise ValueError("bad reader configuration")
+
+        monkeypatch.setattr(rfid_module, "SimpleMFRC522", BrokenMFRC522)
+        reader = RFIDReader()
+        reader.start(lambda card_id: None)
+        reader.reader_thread.join(timeout=5)
+        assert not reader.reader_thread.is_alive()
+        assert cleanup_calls == [True]
+        assert len(errors) == 1
+        assert isinstance(errors[0].exc_value, ValueError)
+
+    def test_thread_start_failure_cleans_up_gpio(self, monkeypatch):
+        monkeypatch.setattr(platform, "system", lambda: "Linux")
+        gpio_cls, cleanup_calls = _recording_gpio_class()
+        monkeypatch.setattr(rfid_module, "GPIO", gpio_cls)
+
+        class FailingThread:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                raise RuntimeError("can't start new thread")
+
+            def is_alive(self):
+                return False
+
+        monkeypatch.setattr(rfid_module.threading, "Thread", FailingThread)
+        reader = RFIDReader()
+        with pytest.raises(RuntimeError, match="can't start new thread"):
+            reader.start(lambda card_id: None)
+        assert cleanup_calls == [True]
