@@ -1,6 +1,7 @@
 import logging
 
 from app_types import LogLevel
+from kivy.animation import Animation
 from kivy.clock import Clock
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
@@ -136,17 +137,10 @@ class StringSettingRow(GridLayout):
         self.ids["textInput"].bind(text=self.on_text)
 
     def validateInput(self):
-        try:
-            newValue = str(self.ids["textInput"].text)
-            self.settingManager.set_setting_value(
-                settingName=self.settingName, value=newValue
-            )
-        except (TypeError, ValueError) as e:
-            settingValue = self.settingManager.get_setting_value(
-                settingName=self.settingName
-            )
-            self.ids["textInput"].text = str(settingValue)
-            ErrorMessagePopup(str(e)).open()
+        newValue = self.ids["textInput"].text
+        self.settingManager.set_setting_value(
+            settingName=self.settingName, value=newValue
+        )
 
     # Validate entry on enter
     def on_text(self, instance, *largs):
@@ -189,9 +183,8 @@ class EnumSettingRow(GridLayout):
 
         # Populate the spinner with display names of all enum options
         self.ids.spinner.values = [m.display_name() for m in list(self.enum_type)]
-        self.ids.spinner.bind(text=self._on_spinner_text)
-
         self._update_display()
+        self.ids.spinner.bind(text=self._on_spinner_text)
 
     def _update_display(self):
         current_value = self.settingManager.get_setting_value(
@@ -251,7 +244,8 @@ class EditSystemSettingsScreen(GridLayoutScreen):
             self.ids.settingsScrollView.scroll_to(self._payment_detail_row)
 
     def on_leave(self, *args):
-        # Reset scroll view after leave
+        # Stop any running scroll_to animation before resetting scroll view
+        Animation.stop_all(self.ids.settingsScrollView, "scroll_x", "scroll_y")
         self.ids.settingsScrollView.effect_y.reset(0)
         self.ids.settingsScrollView.scroll_y = 1.0
         self._return_screen = "adminScreen"

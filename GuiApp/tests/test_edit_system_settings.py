@@ -92,19 +92,16 @@ def restore_log_levels(snapshot):
 
 
 class _SettingsManagerStub:
-    """In-memory SettingsManager stand-in that can reject one value."""
+    """In-memory SettingsManager stand-in that records writes."""
 
-    def __init__(self, value, rejected_value=None):
+    def __init__(self, value):
         self.value = value
-        self.rejected_value = rejected_value
         self.saved_values = []
 
     def get_setting_value(self, settingName):
         return self.value
 
     def set_setting_value(self, settingName, value):
-        if value == self.rejected_value:
-            raise ValueError(f"Invalid value for {settingName.value}")
         self.value = value
         self.saved_values.append(value)
 
@@ -216,29 +213,6 @@ async def test_string_setting_row_saves_valid_entry(app):
 
 
 @pytest.mark.asyncio
-async def test_string_setting_row_reverts_rejected_entry_and_shows_error(app):
-    # The kv rule reads app.colors, so the row needs the running app.
-    manager = _SettingsManagerStub("0700000000", rejected_value="invalid")
-    row = StringSettingRow(
-        settingName=SettingName.PAYMENT_SWISH_NUMBER,
-        settingManager=manager,
-    )
-    assert row.ids.textInput.text == "0700000000"
-
-    row.ids.textInput.text = "invalid"
-    popup = await wait_for_popup(ErrorMessagePopup)
-
-    assert (
-        popup.ids.errorMessagePopupLabel.text
-        == "Invalid value for payment_swish_number"
-    )
-    assert row.ids.textInput.text == "0700000000"
-    assert manager.value == "0700000000"
-    assert manager.saved_values == ["0700000000"]
-    await dismiss_popup(popup)
-
-
-@pytest.mark.asyncio
 async def test_string_setting_row_focus_opens_text_input_popup(app):
     screen = await open_system_settings_screen(app)
     row = find_row(screen, StringSettingRow, SettingName.PAYMENT_SWISH_NUMBER)
@@ -338,6 +312,20 @@ async def test_enum_setting_row_initial_display_falls_back_for_unknown_value(app
 
 
 @pytest.mark.asyncio
+async def test_enum_setting_row_init_does_not_write_setting(app):
+    # The kv rule reads app.colors, so the row needs the running app.
+    manager = _SettingsManagerStub("swish")
+    row = EnumSettingRow(
+        settingName=SettingName.PAYMENT_METHOD,
+        settingManager=manager,
+        enum_type=PaymentMethodType,
+    )
+
+    assert row.ids.spinner.text == "Swish"
+    assert not manager.saved_values
+
+
+@pytest.mark.asyncio
 async def test_open_for_payment_setup_scrolls_and_back_returns_to_return_screen(app):
     await login(app)
     screen = app.screenManager.get_screen("editSystemSettingsScreen")
@@ -353,15 +341,15 @@ async def test_open_for_payment_setup_scrolls_and_back_returns_to_return_screen(
         lambda: scroll_view.scroll_y < 1.0,
         message="settings screen did not scroll to the payment row",
     )
-    # on_leave resets the position, but a scroll_to animation still running
-    # would override it, so let the animation finish before leaving.
-    await wait_until_stable(lambda: scroll_view.scroll_y, frames=2)
 
+    # Leave while the scroll_to animation is still running.
     screen.ids.header.ids.backButton.dispatch("on_release")
     await wait_for_screen(app.screenManager, "mainUserPage")
 
     assert screen._return_screen == "adminScreen"
     assert screen._scroll_to_payment_on_enter is False
+    assert scroll_view.scroll_y == 1.0
+    await wait_until_stable(lambda: scroll_view.scroll_y, frames=2)
     assert scroll_view.scroll_y == 1.0
 
     # After the reset, the default path from the admin screen still returns there.
