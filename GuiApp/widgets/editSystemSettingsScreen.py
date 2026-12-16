@@ -3,8 +3,6 @@ import logging
 from app_types import LogLevel
 from kivy.animation import Animation
 from kivy.clock import Clock
-from kivy.uix.behaviors import ButtonBehavior
-from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.spinner import SpinnerOption
 from logger import get_logger
@@ -17,10 +15,11 @@ from widgets.settingsManager import (
     SettingsManager,
     get_presentable_setting_name,
 )
+from widgets.uiElements.buttons import ClickableBoxLayout
 from widgets.uiElements.textInputs import TextInputPopup
 
 
-class BoxLayoutButton(ButtonBehavior, BoxLayout):
+class SettingToggleButton(ClickableBoxLayout):
     pass
 
 

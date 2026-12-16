@@ -1,12 +1,7 @@
 from kivy.app import App
 from kivy.properties import BooleanProperty, StringProperty
-from kivy.uix.behaviors import ButtonBehavior
-from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
-
-
-class BoxLayoutButton(ButtonBehavior, BoxLayout):
-    pass
+from widgets.uiElements.buttons import ClickableBoxLayout
 
 
 class NavigationHeader(GridLayout):
@@ -84,11 +79,11 @@ class NavigationHeader(GridLayout):
             self.idle_timer_text = ""
 
 
-class NavigationBackButton(BoxLayoutButton):
+class NavigationBackButton(ClickableBoxLayout):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
 
-class NavigationSettingsButton(BoxLayoutButton):
+class NavigationSettingsButton(ClickableBoxLayout):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

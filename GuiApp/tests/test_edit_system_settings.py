@@ -11,9 +11,9 @@ from app_types import LogLevel
 from tests.helpers import wait_for, wait_for_screen, wait_until_stable
 from widgets.editSystemSettingsScreen import (
     BoolSettingRow,
-    BoxLayoutButton,
     EnumSettingRow,
     FloatSettingRow,
+    SettingToggleButton,
     StringSettingRow,
 )
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
@@ -112,7 +112,7 @@ async def test_bool_setting_row_toggles_persists_and_swaps_image(app):
     settings = app.screenManager.settingsManager
     row = find_row(screen, BoolSettingRow, SettingName.AUTO_LOGOUT_AFTER_PURCHASE)
     toggle_button = next(
-        widget for widget in row.walk() if isinstance(widget, BoxLayoutButton)
+        widget for widget in row.walk() if isinstance(widget, SettingToggleButton)
     )
     assert settings.get_setting_value(SettingName.AUTO_LOGOUT_AFTER_PURCHASE) is False
     assert row.ids.toggleButtonImage.source == "Images/toggle-off.png"

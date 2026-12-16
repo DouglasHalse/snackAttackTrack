@@ -1,20 +1,15 @@
 import kivy.core.text
 from kivy.clock import Clock
 from kivy.properties import BooleanProperty
-from kivy.uix.behaviors import ButtonBehavior
-from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.recycleview.views import RecycleDataViewBehavior
+from widgets.uiElements.buttons import ClickableBoxLayout
 from widgets.uiElements.labels import AutoScrollingLabel
 
 
 def get_str_pixel_width(string: str, **kwargs) -> int:
     return kivy.core.text.Label(**kwargs).get_extents(string)[0]
-
-
-class BoxLayoutButton(ButtonBehavior, BoxLayout):
-    pass
 
 
 class ClickableTableColumnLabel(Label):
@@ -23,7 +18,7 @@ class ClickableTableColumnLabel(Label):
         self.text = columnName
 
 
-class ClickableTableEntry(RecycleDataViewBehavior, BoxLayoutButton):
+class ClickableTableEntry(RecycleDataViewBehavior, ClickableBoxLayout):
     clickableTable = None
     entryContents = None
     columnProportions = None
