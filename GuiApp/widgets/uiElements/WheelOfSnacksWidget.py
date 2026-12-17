@@ -338,6 +338,7 @@ class WheelOfSnacksWidget(AnchorLayout):
         self.label_pan_animation.repeat = True
         self.bind(label_pan_position_scale=self.schedule_wheel_update)
         self.bind(size=self.schedule_wheel_update)
+        self._wheel_update_event = None
 
     def on_enable(self, _, enable):
         if enable:
@@ -346,16 +347,20 @@ class WheelOfSnacksWidget(AnchorLayout):
         else:
             self.label_pan_animation.stop(self)
             self.label_pan_position_scale = 0
+            if self._wheel_update_event is not None:
+                self._wheel_update_event.cancel()
+                self._wheel_update_event = None
 
     def schedule_wheel_update(self, _, __):
-        if not self.enable:
+        if not self.enable or self._wheel_update_event is not None:
             return
-        Clock.schedule_once(
-            lambda dt: self.ids.wheel.create_wheel(
-                snacks=self.snacks,
-                label_pan_position_scale=self.label_pan_position_scale,
-            ),
-            0,
+        self._wheel_update_event = Clock.schedule_once(self._update_wheel, 0)
+
+    def _update_wheel(self, _dt):
+        self._wheel_update_event = None
+        self.ids.wheel.create_wheel(
+            snacks=self.snacks,
+            label_pan_position_scale=self.label_pan_position_scale,
         )
 
     def set_snacks(self, snacks):

@@ -21,6 +21,7 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         self.insufficient_funds_popup = None
         self.isSpinning = False
         self.selected_snacks_stash = []
+        self._snack_data = {}
 
     def on_back_button_pressed(self, *args):
         self.manager.transitionToScreen("mainUserPage", transitionDirection="right")
@@ -30,20 +31,20 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         all_snacks = self.manager.database.getAllSnacks()
         # Order snacks by pricePerItem
         all_snacks = sorted(all_snacks, key=lambda x: x.pricePerItem, reverse=True)
+        self._snack_data = {snack.snackId: snack for snack in all_snacks}
 
-        self.set_win_table_snacks(all_snacks)
-
-        if self.selected_snacks_stash:
-            for entry in self.ids.win_table.getEntries():
-                if entry in self.selected_snacks_stash:
-                    self.ids.win_table.toggleSelected(entry, selected=True)
-                else:
-                    self.ids.win_table.toggleSelected(entry, selected=False)
-
-            selected_snacks = self.get_selected_snacks()
+        stash_ids = set(self.selected_snacks_stash)
+        if stash_ids:
+            selected_ids = {
+                snack.snackId for snack in all_snacks if snack.snackId in stash_ids
+            }
+            self._set_win_table_rows(all_snacks, selected_ids)
+            selected_snacks = [
+                snack for snack in all_snacks if snack.snackId in selected_ids
+            ]
             self.ids.wheel_widget.set_snacks(selected_snacks)
-            self.update_win_table_value_gains()
         else:
+            self._set_win_table_rows(all_snacks, None)
             self.ids.wheel_widget.set_snacks(all_snacks)
 
         self.ids.wheel_widget.enable = True
@@ -71,10 +72,40 @@ class WheelOfSnacksScreen(GridLayoutScreen):
 
     def get_selected_snacks(self):
         selected_snack_ids = self.ids.win_table.getSelectedEntries()
-        return [
-            self.manager.database.getSnack(snackId=snackId)
-            for snackId in selected_snack_ids
+        return [self._get_snack_data(snackId=snackId) for snackId in selected_snack_ids]
+
+    def _get_snack_data(self, snackId):
+        snack = self._snack_data.get(snackId)
+        if snack is None:
+            snack = self.manager.database.getSnack(snackId=snackId)
+        return snack
+
+    def _set_win_table_rows(self, snacks, selected_ids):
+        table = self.ids.win_table
+        if selected_ids is None:
+            selected_ids = {snack.snackId for snack in snacks}
+        selected_snacks = [snack for snack in snacks if snack.snackId in selected_ids]
+        values = {}
+        if selected_snacks:
+            average_cost = self.caluclate_cost_to_spin(selected_snacks)
+            values = {
+                snack.snackId: self.get_value_gain_text(snack, average_cost)
+                for snack in selected_snacks
+            }
+        table.ids["rw"].data = [
+            {
+                "clickableTable": table,
+                "entryContents": [
+                    snack.snackName,
+                    values.get(snack.snackId, "N/A"),
+                ],
+                "columnProportions": table.columnProportions,
+                "entryIdentifier": snack.snackId,
+                "selected": snack.snackId in selected_ids,
+            }
+            for snack in snacks
         ]
+        table.ids["rw"].scroll_y = 1.0
 
     def caluclate_cost_to_spin(self, selected_snacks):
         total = sum(s.pricePerItem for s in selected_snacks)
@@ -100,48 +131,26 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         return f"{value_gain:.2f}%"
 
     def update_win_table_value_gains(self):
-        selected_snacks_ids = self.ids.win_table.getSelectedEntries()
-        unselected_snack_ids = self.ids.win_table.getUnselectedEntries()
-
-        for unselected_snack_id in unselected_snack_ids:
-            snack = self.manager.database.getSnack(snackId=unselected_snack_id)
-            self.ids.win_table.updateEntry(
-                entryIdentifier=unselected_snack_id,
-                newEntryContents=[
-                    snack.snackName,
-                    "N/A",
-                ],
-            )
-
-        if not selected_snacks_ids:
-            return
-
+        table = self.ids.win_table
+        selected_snacks_ids = table.getSelectedEntries()
         selected_snacks = [
-            self.manager.database.getSnack(snackId=selected_snack_id)
-            for selected_snack_id in selected_snacks_ids
+            self._get_snack_data(snackId) for snackId in selected_snacks_ids
         ]
-        average_cost_of_selected_snacks = self.caluclate_cost_to_spin(selected_snacks)
-
-        for snack in selected_snacks:
-            self.ids.win_table.updateEntry(
-                entryIdentifier=snack.snackId,
-                newEntryContents=[
-                    snack.snackName,
-                    self.get_value_gain_text(snack, average_cost_of_selected_snacks),
-                ],
-            )
+        average_cost = (
+            self.caluclate_cost_to_spin(selected_snacks) if selected_snacks else None
+        )
+        rows = []
+        for entry in table.ids["rw"].data:
+            snack = self._get_snack_data(entry["entryIdentifier"])
+            if average_cost is not None and entry.get("selected", False):
+                value = self.get_value_gain_text(snack, average_cost)
+            else:
+                value = "N/A"
+            rows.append({**entry, "entryContents": [snack.snackName, value]})
+        table.ids["rw"].data = rows
 
     def set_win_table_snacks(self, snacks):
-        self.ids.win_table.clearEntries()
-        for snack in snacks:
-            self.ids.win_table.addEntry(
-                entryContents=[
-                    snack.snackName,
-                    "N/A",
-                ],
-                entryIdentifier=snack.snackId,
-            )
-        self.update_win_table_value_gains()
+        self._set_win_table_rows(snacks, None)
 
     def item_clicked(self, snackId: int):
         # Prevent changing selection while spinning
@@ -183,24 +192,22 @@ class WheelOfSnacksScreen(GridLayoutScreen):
             return
 
         # Get unselected snack ids to maintain their selection state after refreshing the win table
-        unselected_snack_ids = self.ids.win_table.getUnselectedEntries()
-
-        self.set_win_table_snacks(remaining_snacks)
-
-        # Re-apply unselected state to snacks that were unselected before refreshing the win table
-        for snack_id in self.ids.win_table.getEntries():
-            if snack_id in unselected_snack_ids:
-                self.ids.win_table.toggleSelected(snack_id, selected=False)
-
-        # The rebuilt table shows values for every snack, so the value gains have
-        # to be recalculated once the selection is restored
-        self.update_win_table_value_gains()
+        unselected_snack_ids = set(self.ids.win_table.getUnselectedEntries())
+        self._snack_data = {snack.snackId: snack for snack in remaining_snacks}
+        selected_ids = {
+            snack.snackId
+            for snack in remaining_snacks
+            if snack.snackId not in unselected_snack_ids
+        }
+        self._set_win_table_rows(remaining_snacks, selected_ids)
 
         # Disable spin button if less than 2 snacks are selected
-        self.ids.spin_button.disabled = len(self.get_selected_snacks()) < 2
+        self.ids.spin_button.disabled = len(selected_ids) < 2
 
         self.update_price_label()
-        selected_snacks = self.get_selected_snacks()
+        selected_snacks = [
+            snack for snack in remaining_snacks if snack.snackId in selected_ids
+        ]
         self.ids.wheel_widget.set_snacks(selected_snacks)
 
     def stash_selected_snacks(self, *args):
