@@ -50,9 +50,10 @@ polkit.addRule(function(action, subject) {
 });
 EOF
 
-# Keep the DSI backlight writable by the pi (video group) from the app.
+# Keep backlight (and PWM backlight) nodes writable by the pi (video group) from the app.
 sudo tee /etc/udev/rules.d/99-snackattack-backlight.rules > /dev/null <<'EOF'
 SUBSYSTEM=="backlight", ACTION=="add", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod 0664 /sys/class/backlight/%k/brightness"
+SUBSYSTEM=="pwm", ACTION=="add", RUN+="/bin/sh -c 'chgrp -R video /sys/class/pwm/%k 2>/dev/null; chmod -R g+rw /sys/class/pwm/%k 2>/dev/null'"
 EOF
 
 # Check if venv already exists

@@ -74,5 +74,47 @@ server) while implementing the device settings section.
 - `device_settings.json` lives in the repo root, is gitignored, and is
   excluded from store backups (which archive `settings.json`, `database.db`,
   logs and manifest only).
-- `GuiApp/device_settings.py` owns defaults, validation, brightness clamping
-  (5–100 %), and atomic saves.
+- `GuiApp/device_settings.py` owns user overrides, validation, brightness
+  clamping (5–100 %) and atomic saves. `touch_calibration` stores the
+  four-corner affine calibration produced by the in-app wizard.
+
+## Panel profiles and native resolution
+
+- An optional gitignored `panel_profile.json` in the repo root describes the
+  installed hardware: `width`/`height`, default `display_rotation`/touch
+  orientation, `touch_provider` (`mtdev`/`hidinput`/`none`), optional
+  `touch_device` (e.g. `/dev/input/event2`), `touch_type`
+  (`capacitive`/`resistive`), `has_touch`, optional default
+  `touch_calibration`, and backlight settings (`backlight_backend`:
+  `auto`/`sysfs`/`pwm`/`ddc`/`software`/`none`, `backlight_device`,
+  `pwm_path`, `ddc_display`). See `docs/panel_profile.example.json`.
+  `SNACKATTACK_PANEL_PROFILE` can point at an alternate profile; the built-in
+  default matches the production 800×480 DSI panel.
+- User values in `device_settings.json` override profile defaults; the two
+  files are merged when `DeviceSettings` loads.
+- `GuiApp/device/panel.py:resolve_display_size` chooses the native window
+  size: explicit profile `width`/`height` → `SNACKATTACK_DISPLAY_SIZE` →
+  connected DRM connector mode (`/sys/class/drm/card*-*/modes`) → framebuffer
+  `virtual_size` → 800×480 fallback. `main.py` no longer hard-codes 800×480.
+- `touch_provider_config` builds either a `probesysfs` entry or an explicit
+  provider/device line (`mtdev,/dev/input/event2,...` or
+  `hidinput,/dev/input/event2,...`). The app configures only the selected
+  provider; the duplicate-event filter remains as a safety net.
+- Capability-driven settings: the Device section omits Wi-Fi, Date & time,
+  brightness, and touch calibration rows whose service/panel does not support
+  them; the Power section keeps Restart application and hides Reboot/Shut down
+  when `systemctl` power actions are unavailable. The orientation picker
+  disables Test touch when the profile has no touchscreen.
+- Touch calibration: when `touch_type` is `resistive` (or a calibration is
+  already saved), a Touch calibration row opens a four-corner wizard. The
+  wizard fits a normalized affine matrix from observed tap positions to
+  target positions and stores it in `device_settings.json`; `device/touch.py`
+  wraps `Window.on_touch_down/move/up` to apply it before widget dispatch.
+  A saved calibration only applies in the display rotation it was captured in.
+- Brightness backends: `DisplayService` selects the first available backend
+  (sysfs backlight, PWM sysfs channel, DDC-CI via `ddcutil`) or an explicit
+  `software` dimming overlay (`GuiApp/widgets/brightnessOverlay.py`); the
+  configured backend is chosen from the panel profile. Startup re-applies the
+  saved brightness. DDC-CI requires `ddcutil` and i2c permissions; PWM
+  backlights need a kernel PWM channel exposed under `/sys/class/pwm`.
+  `setup_pi.sh` includes a udev rule for backlight and PWM group permissions.

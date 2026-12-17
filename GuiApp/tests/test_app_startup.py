@@ -255,7 +255,11 @@ class TestMain:
         window = mock.MagicMock()
 
         def _prepare(
-            argv=(), env_log_level=None, setting_log_level="DEBUG", display_rotation=180
+            argv=(),
+            env_log_level=None,
+            setting_log_level="DEBUG",
+            display_rotation=180,
+            touch_calibration=None,
         ):
             app_instance = mock.MagicMock()
             app_instance.settingsManager.get_setting_value.return_value = (
@@ -265,9 +269,11 @@ class TestMain:
             monkeypatch.setattr(main_module, "snackAttackTrackApp", factory)
             monkeypatch.setattr(main_module, "Window", window)
             device_settings = mock.MagicMock()
-            device_settings.get.side_effect = lambda key: (
-                display_rotation if key == "display_rotation" else None
-            )
+            values = {
+                "display_rotation": display_rotation,
+                "touch_calibration": touch_calibration,
+            }
+            device_settings.get.side_effect = values.get
             monkeypatch.setattr(
                 main_module,
                 "DeviceSettings",
@@ -320,6 +326,39 @@ class TestMain:
         main_module.main()
 
         assert window.rotation == 90
+
+    def test_display_size_uses_resolved_native_resolution(
+        self, main_module, main_env, monkeypatch
+    ):
+        """main() should use the panel/DRM resolved size instead of 800x480."""
+        _factory, _app_instance, window = main_env()
+        monkeypatch.setattr(
+            main_module, "resolve_display_size", lambda _profile=None: (1024, 600)
+        )
+
+        main_module.main()
+
+        assert window.size == (1024, 600)
+
+    def test_touch_calibration_is_applied_from_device_settings(
+        self, main_module, main_env, monkeypatch
+    ):
+        calibration = {
+            "rotation": 180,
+            "a": 1.0,
+            "b": 0.0,
+            "c": 0.0,
+            "d": 0.0,
+            "e": 1.0,
+            "f": 0.0,
+        }
+        _factory, _app_instance, _window = main_env(touch_calibration=calibration)
+        setter = mock.MagicMock()
+        monkeypatch.setattr(main_module, "set_touch_calibration", setter)
+
+        main_module.main()
+
+        setter.assert_called_once_with(calibration)
 
     def test_cli_rotation_overrides_device_settings(self, main_module, main_env):
         """An explicit --rotate-screen overrides the stored device setting."""

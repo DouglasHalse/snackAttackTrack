@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "waveshare-7-dsi",
+  "width": 800,
+  "height": 480,
+  "display_rotation": 180,
+  "touch_rotation": 0,
+  "touch_invert_x": false,
+  "touch_invert_y": false,
+  "touch_provider": "mtdev",
+  "touch_device": null,
+  "touch_type": "capacitive",
+  "has_touch": true,
+  "touch_calibration": null,
+  "backlight_backend": "auto",
+  "backlight_device": null,
+  "pwm_path": null,
+  "ddc_display": null
+}
