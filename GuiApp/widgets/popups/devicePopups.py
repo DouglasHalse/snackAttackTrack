@@ -9,6 +9,7 @@ from device.errors import DeviceError
 from device.network import NetworkService, NetworkStatus, WifiNetwork, WifiProfile
 from device.system import PowerService, SystemInfoService, TimeService, TimeStatus
 from kivy.clock import Clock, mainthread
+from kivy.properties import BooleanProperty, ObjectProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.modalview import ModalView
@@ -308,48 +309,344 @@ def _extract_datetime(local_time: str) -> str:
     return match.group(1) if match else ""
 
 
+_COMMON_TIMEZONES = [
+    "Europe/Stockholm",
+    "Europe/Oslo",
+    "Europe/Copenhagen",
+    "Europe/Helsinki",
+    "Europe/London",
+    "Europe/Berlin",
+    "Europe/Paris",
+    "Europe/Madrid",
+    "Europe/Rome",
+    "Europe/Amsterdam",
+    "Europe/Warsaw",
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Los_Angeles",
+    "America/Toronto",
+    "America/Sao_Paulo",
+    "Asia/Tokyo",
+    "Asia/Shanghai",
+    "Asia/Singapore",
+    "Asia/Kolkata",
+    "Asia/Dubai",
+    "Australia/Sydney",
+    "Pacific/Auckland",
+    "UTC",
+]
+_TIMEZONE_REGIONS = [
+    "Common",
+    "Europe",
+    "America",
+    "Asia",
+    "Africa",
+    "Australia",
+    "Pacific",
+    "Other",
+]
+_AMERICA_ALIASES = {"US", "Canada", "Brazil", "Mexico", "Chile"}
+
+
+def _timezone_region(zone: str) -> str:
+    prefix = zone.split("/", 1)[0]
+    if prefix in _AMERICA_ALIASES:
+        return "America"
+    if prefix in _TIMEZONE_REGIONS and prefix != "Common":
+        return prefix
+    return "Other"
+
+
+def _normalize_search(text: str) -> str:
+    return text.lower().replace("_", " ")
+
+
+def _timezone_matches(zone: str, query: str) -> bool:
+    haystack = _normalize_search(zone)
+    tokens = _normalize_search(query).split()
+    return all(token in haystack for token in tokens)
+
+
+class DeviceTimeField(Button):
+    """Field that launches the on-screen keyboard when tapped."""
+
+    edit_callback = ObjectProperty(None, allownone=True)
+
+    def on_release(self):
+        if self.edit_callback is not None:
+            self.edit_callback()
+
+
+class DeviceTextInputPopup(ModalView):
+    # pylint: disable=too-many-instance-attributes
+    """Single-line text prompt with the app's virtual keyboard."""
+
+    def __init__(
+        self,
+        title: str = "Enter text",
+        value: str = "",
+        hint_text: str = "",
+        on_submit: Optional[Callable[[str], None]] = None,
+        on_cancel: Optional[Callable[[], None]] = None,
+        **kwargs,
+    ):
+        super().__init__(**kwargs)
+        self._on_submit = on_submit
+        self._on_cancel = on_cancel
+        self._caps = False
+        self.ids.titleLabel.text = title
+        self.ids.textInput.hint_text = hint_text
+        self.ids.textInput.text = value
+        self.ids.virtualKeyboard.bind(on_key_up=self._on_key_up)
+
+    def _on_key_up(self, keyboard, keycode, *args):
+        if keycode == "backspace":
+            self.ids.textInput.do_backspace()
+            return
+        if keycode == "enter":
+            self.submit()
+            return
+        if keycode in ("escape", "layout"):
+            self.cancel()
+            return
+        if keycode == "tab":
+            return
+        if keycode in ("capslock", "shift"):
+            self._caps = not self._caps
+            return
+        text = " " if keycode == "spacebar" else keycode
+        if self._caps:
+            text = text.upper()
+        self.ids.textInput.insert_text(text)
+        if keyboard.have_capslock:
+            self._caps = False
+            keyboard.have_capslock = False
+            keyboard.active_keys.clear()
+
+    def submit(self):
+        value = self.ids.textInput.text.strip()
+        self.dismiss()
+        if self._on_submit is not None:
+            self._on_submit(value)
+
+    def cancel(self):
+        self.dismiss()
+        if self._on_cancel is not None:
+            self._on_cancel()
+
+
+class TimezoneButton(Button):
+    is_current = BooleanProperty(False)
+
+
+class TimezoneRegionButton(Button):
+    is_active = BooleanProperty(False)
+
+
+class TimezonePickerPopup(ModalView):
+    # pylint: disable=too-many-instance-attributes
+    """Searchable, region-grouped timezone picker sized for touch screens."""
+
+    def __init__(
+        self,
+        timezones: List[str],
+        current: str,
+        on_select: Callable[[str], None],
+        searchPopupFactory: Callable = DeviceTextInputPopup,
+        **kwargs,
+    ):
+        super().__init__(**kwargs)
+        self.timezones = sorted(set(timezones))
+        self.current = current
+        self._on_select = on_select
+        self._searchPopupFactory = searchPopupFactory
+        self._searchPopup = None
+        self._query = ""
+        self._region = "Common"
+        self._region_buttons = {}
+        self._build_regions()
+        self._render_zones()
+
+    def _build_regions(self):
+        for name in _TIMEZONE_REGIONS:
+            button = TimezoneRegionButton(text=name)
+            button.bind(on_release=lambda _btn, region=name: self.select_region(region))
+            self._region_buttons[name] = button
+            self.ids.regionGrid.add_widget(button)
+
+    def select_region(self, region: str):
+        self._region = region
+        self.set_query("")
+        self._update_region_buttons()
+        self._render_zones()
+
+    def _update_region_buttons(self):
+        for name, button in self._region_buttons.items():
+            button.is_active = self._region == name and not self._query
+
+    def open_search(self):
+        self._searchPopup = self._searchPopupFactory(
+            title="Search timezone",
+            value=self._query,
+            hint_text="City or region",
+            on_submit=self.set_query,
+            on_cancel=lambda: None,
+        )
+        self._searchPopup.open()
+
+    def set_query(self, query: str):
+        self._query = query.strip()
+        if self._query:
+            self._region = None
+        elif self._region is None:
+            self._region = "Common"
+        self.ids.searchButton.text = (
+            f"Search: {self._query}" if self._query else "Search city or region"
+        )
+        self.ids.clearSearchButton.disabled = not bool(self._query)
+        self._update_region_buttons()
+        self._render_zones()
+
+    def clear_search(self):
+        self.select_region("Common")
+
+    def _zones_to_show(self) -> List[str]:
+        if self._query:
+            return [
+                zone for zone in self.timezones if _timezone_matches(zone, self._query)
+            ]
+        if self._region == "Common":
+            common = [self.current] if self.current in self.timezones else []
+            common.extend(
+                zone
+                for zone in _COMMON_TIMEZONES
+                if zone in self.timezones and zone not in common
+            )
+            if len(common) <= 1 and len(self.timezones) <= 50:
+                common = list(self.timezones)
+            return common
+        return [
+            zone for zone in self.timezones if _timezone_region(zone) == self._region
+        ]
+
+    def _render_zones(self):
+        grid = self.ids.zoneGrid
+        grid.clear_widgets()
+        zones = self._zones_to_show()
+        if not zones:
+            label = DevicePopupButton(
+                text="No matching timezones",
+                disabled=True,
+                size_hint_y=None,
+                height=42,
+            )
+            grid.add_widget(label)
+            return
+        for zone in zones:
+            button = TimezoneButton(
+                text=zone.replace("_", " "),
+                is_current=zone == self.current,
+            )
+            button.bind(on_release=lambda _btn, value=zone: self.select_zone(value))
+            grid.add_widget(button)
+
+    def select_zone(self, zone: str):
+        self.dismiss()
+        self._on_select(zone)
+
+    def close(self):
+        if self._searchPopup is not None and self._searchPopup in self.children:
+            self._searchPopup.dismiss(animation=False)
+        self.dismiss()
+
+
 class DateTimePopup(ModalView):
+    # pylint: disable=too-many-instance-attributes
     """Show and change timezone, NTP and the manual clock."""
 
     def __init__(
         self,
         timeService: Optional[TimeService] = None,
         popupFactory: Callable = ErrorMessagePopup,
+        timezonePickerFactory: Callable = TimezonePickerPopup,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.timeService = timeService or TimeService()
         self._popupFactory = popupFactory
+        self._timezonePickerFactory = timezonePickerFactory
         self._loading = True
         self._status: Optional[TimeStatus] = None
         self._timezones: List[str] = []
-        self.ids.timezoneSpinner.bind(text=self._on_timezone_changed)
+        self._timezonePicker = None
+        self._manualTimePopup = None
+        self._clock_event = None
+        self.ids.manualTimeInput.edit_callback = self.edit_manual_time
         Clock.schedule_once(lambda _dt: self.refresh(), 0)
+
+    def on_open(self):
+        super().on_open()
+        self._update_time_label()
+        if self._clock_event is None:
+            self._clock_event = Clock.schedule_interval(self._update_time_label, 1)
+
+    def on_dismiss(self):
+        if self._clock_event is not None:
+            self._clock_event.cancel()
+            self._clock_event = None
+        return super().on_dismiss()
+
+    def _update_time_label(self, *_args):
+        getter = getattr(self.timeService, "current_time", None)
+        if callable(getter):
+            try:
+                self.ids.timeLabel.text = getter()
+                return
+            except (DeviceError, OSError):
+                pass
+        if self._status is not None:
+            self.ids.timeLabel.text = self._status.local_time
 
     def refresh(self):
         self._loading = True
+        self.ids.statusLabel.text = "Loading time settings..."
+        threading.Thread(target=self._load_worker, daemon=True).start()
+
+    def _load_worker(self):
         try:
             status = self.timeService.status()
             zones = self.timeService.list_timezones()
         except (DeviceError, OSError) as error:
-            self.ids.statusLabel.text = str(error)
-            self.ids.ntpButton.disabled = True
-            self.ids.timezoneSpinner.disabled = True
-            self.ids.manualTimeButton.disabled = True
-            self._loading = False
+            self._on_load_failed(str(error))
             return
+        self._on_loaded(status, zones)
+
+    @mainthread
+    def _on_load_failed(self, message: str):
+        self._loading = False
+        self.ids.statusLabel.text = message
+        self.ids.ntpButton.disabled = True
+        self.ids.timezoneButton.disabled = True
+        self.ids.manualTimeButton.disabled = True
+
+    @mainthread
+    def _on_loaded(self, status: TimeStatus, zones: List[str]):
         self._status = status
         self._timezones = zones
         self.ids.statusLabel.text = (
-            f"{status.local_time}\nTimezone: {status.timezone}\n"
+            f"Timezone: {status.timezone}\n"
             f"Automatic time (NTP): {'On' if status.ntp else 'Off'}"
             f"{'' if status.synchronized else ' (not synchronized)'}"
         )
         self.ids.ntpButton.text = f"Automatic time: {'On' if status.ntp else 'Off'}"
-        self.ids.timezoneSpinner.values = zones or [status.timezone]
-        self.ids.timezoneSpinner.text = status.timezone
+        self.ids.ntpButton.disabled = False
+        self.ids.timezoneButton.text = f"Timezone: {status.timezone}"
+        self.ids.timezoneButton.disabled = False
+        self.ids.manualTimeButton.disabled = False
         self.ids.manualTimeInput.text = _extract_datetime(status.local_time)
         self._loading = False
+        self._update_time_label()
 
     def toggle_ntp(self):
         if self._status is None:
@@ -362,22 +659,26 @@ class DateTimePopup(ModalView):
             return
         self.refresh()
 
-    def _on_timezone_changed(self, _spinner, text):
-        if self._loading or not text or self._status is None:
+    def choose_timezone(self):
+        if not self._timezones or self._status is None:
             return
-        if text == self._status.timezone:
+        self._timezonePicker = self._timezonePickerFactory(
+            timezones=self._timezones,
+            current=self._status.timezone,
+            on_select=self._on_timezone_selected,
+        )
+        self._timezonePicker.open()
+
+    def _on_timezone_selected(self, zone: str):
+        if self._status is not None and zone == self._status.timezone:
             return
-        self.set_timezone(text)
+        self.set_timezone(zone)
 
     def set_timezone(self, zone: str):
         try:
             self.timeService.set_timezone(zone)
         except (DeviceError, OSError) as error:
             self._popupFactory(str(error)).open()
-            if self._status is not None:
-                self._loading = True
-                self.ids.timezoneSpinner.text = self._status.timezone
-                self._loading = False
             return
         self.refresh()
 
@@ -389,6 +690,18 @@ class DateTimePopup(ModalView):
             self._popupFactory(str(error)).open()
             return
         self.refresh()
+
+    def edit_manual_time(self):
+        self._manualTimePopup = DeviceTextInputPopup(
+            title="Set date & time",
+            value=self.ids.manualTimeInput.text,
+            hint_text="YYYY-MM-DD HH:MM:SS",
+            on_submit=self._on_manual_time_entered,
+        )
+        self._manualTimePopup.open()
+
+    def _on_manual_time_entered(self, value: str):
+        self.ids.manualTimeInput.text = value
 
     def close(self):
         self.dismiss()

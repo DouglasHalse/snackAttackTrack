@@ -13,6 +13,7 @@ from widgets.popups.devicePopups import (
     DateTimePopup,
     PowerController,
     SystemInfoPopup,
+    TimezonePickerPopup,
     WifiPasswordPopup,
     WifiPopup,
     WifiNetworkRow,
@@ -94,17 +95,27 @@ class _FakeTimeService:
         self.ntp_calls = []
         self.timezone_calls = []
         self.time_calls = []
+        self.current_time_text = "Thu 2026-12-17 12:58:59 CET"
 
     def status(self):
         return TimeStatus(
             timezone="Europe/Stockholm",
             ntp=True,
             synchronized=True,
-            local_time="Thu 2026-12-17 12:58:59 CET",
+            local_time=self.current_time_text,
         )
 
+    def current_time(self):
+        return self.current_time_text
+
     def list_timezones(self):
-        return ["Europe/Stockholm", "Europe/London"]
+        return [
+            "Europe/Stockholm",
+            "Europe/London",
+            "America/New_York",
+            "Africa/Cairo",
+            "US/Eastern",
+        ]
 
     def set_ntp(self, enabled):
         if self.fail_on == "ntp":
@@ -351,6 +362,8 @@ async def test_datetime_popup_loads_and_changes_settings(kivy_app):
     await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
     try:
         assert popup.ids.ntpButton.text == "Automatic time: On"
+        assert popup.ids.timezoneButton.text == "Timezone: Europe/Stockholm"
+        assert popup.ids.timeLabel.text == "Thu 2026-12-17 12:58:59 CET"
         assert popup.ids.manualTimeInput.text == "2026-12-17 12:58:59"
 
         popup.toggle_ntp()
@@ -366,6 +379,194 @@ async def test_datetime_popup_loads_and_changes_settings(kivy_app):
     finally:
         if popup in Window.children:
             popup.close()
+
+
+@pytest.mark.asyncio
+async def test_datetime_popup_clock_updates_while_open(kivy_app):
+    service = _FakeTimeService()
+    popup = DateTimePopup(timeService=service)
+    popup.open()
+    await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
+    try:
+        assert popup.ids.timeLabel.text == "Thu 2026-12-17 12:58:59 CET"
+        service.current_time_text = "Thu 2026-12-17 13:00:05 CET"
+        await wait_for(
+            lambda: popup.ids.timeLabel.text == "Thu 2026-12-17 13:00:05 CET",
+            message="time label did not refresh from the system clock",
+        )
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_datetime_popup_opens_searchable_timezone_picker(kivy_app):
+    service = _FakeTimeService()
+    popup = DateTimePopup(timeService=service)
+    popup.open()
+    await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
+    picker = None
+    try:
+        popup.choose_timezone()
+        await wait_for(
+            lambda: any(
+                isinstance(child, TimezonePickerPopup) for child in Window.children
+            )
+        )
+        picker = next(
+            child for child in Window.children if isinstance(child, TimezonePickerPopup)
+        )
+        assert picker.ids.searchButton.text == "Search city or region"
+        assert picker._region == "Common"
+        picker.set_query("new york")
+        zone_texts = [button.text for button in picker.ids.zoneGrid.children]
+        assert zone_texts == ["America/New York"]
+        picker.select_zone("America/New_York")
+        await wait_for(lambda: service.timezone_calls == ["America/New_York"])
+        await wait_for(lambda: picker not in Window.children)
+    finally:
+        if picker is not None and picker in Window.children:
+            picker.dismiss(animation=False, force=True)
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_datetime_popup_manual_time_field_opens_keyboard(kivy_app):
+    service = _FakeTimeService()
+    popup = DateTimePopup(timeService=service)
+    popup.open()
+    await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
+    try:
+        popup.edit_manual_time()
+        await wait_for(
+            lambda: any(
+                child.__class__.__name__ == "DeviceTextInputPopup"
+                for child in Window.children
+            ),
+            message="manual time keyboard did not open",
+        )
+        keyboard_popup = next(
+            child
+            for child in Window.children
+            if child.__class__.__name__ == "DeviceTextInputPopup"
+        )
+        keyboard_popup.ids.textInput.text = "2026-12-17 13:30:00"
+        keyboard_popup.submit()
+        await wait_for(lambda: keyboard_popup not in Window.children)
+        await wait_for(lambda: popup.ids.manualTimeInput.text == "2026-12-17 13:30:00")
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+def test_timezone_picker_groups_and_filters(kivy_app):
+    selected = []
+    zones = [
+        "Europe/Stockholm",
+        "Europe/London",
+        "America/New_York",
+        "Africa/Cairo",
+        "US/Eastern",
+        "Pacific/Auckland",
+        "Etc/GMT",
+    ]
+    popup = TimezonePickerPopup(
+        timezones=zones,
+        current="Europe/Stockholm",
+        on_select=selected.append,
+    )
+    try:
+        common = [button.text for button in popup.ids.zoneGrid.children]
+        assert "Europe/Stockholm" in common
+        assert "Europe/London" in common
+        assert len(common) < len(zones)
+
+        popup.select_region("Europe")
+        assert {b.text for b in popup.ids.zoneGrid.children} == {
+            "Europe/Stockholm",
+            "Europe/London",
+        }
+
+        popup.select_region("America")
+        assert {b.text for b in popup.ids.zoneGrid.children} == {
+            "America/New York",
+            "US/Eastern",
+        }
+
+        popup.set_query("lond")
+        assert [b.text for b in popup.ids.zoneGrid.children] == ["Europe/London"]
+        assert popup.ids.searchButton.text == "Search: lond"
+        assert popup.ids.clearSearchButton.disabled is False
+
+        popup.set_query("no-such-place")
+        assert [b.text for b in popup.ids.zoneGrid.children] == [
+            "No matching timezones"
+        ]
+
+        popup.clear_search()
+        assert popup.ids.searchButton.text == "Search city or region"
+        assert popup._region == "Common"
+        popup.select_zone("Europe/Stockholm")
+        assert selected == ["Europe/Stockholm"]
+    finally:
+        if popup in Window.children:
+            popup.dismiss(animation=False, force=True)
+
+
+def test_timezone_picker_search_uses_keyboard_popup(kivy_app):
+    created = []
+    popup = TimezonePickerPopup(
+        timezones=["Europe/Stockholm", "America/New_York"],
+        current="Europe/Stockholm",
+        on_select=lambda _zone: None,
+        searchPopupFactory=lambda **kwargs: created.append(kwargs) or _FakePopup(),
+    )
+    try:
+        popup.open_search()
+        assert created[0]["title"] == "Search timezone"
+        assert created[0]["hint_text"] == "City or region"
+        created[0]["on_submit"]("new york")
+        assert popup.ids.searchButton.text == "Search: new york"
+        assert [b.text for b in popup.ids.zoneGrid.children] == ["America/New York"]
+    finally:
+        if popup in Window.children:
+            popup.dismiss(animation=False, force=True)
+
+
+@pytest.mark.asyncio
+async def test_timezone_picker_search_keyboard_roundtrip(kivy_app):
+    popup = TimezonePickerPopup(
+        timezones=["Europe/Stockholm", "Europe/London", "America/New_York"],
+        current="Europe/Stockholm",
+        on_select=lambda _zone: None,
+    )
+    popup.open()
+    search_popup = None
+    try:
+        popup.open_search()
+        await wait_for(
+            lambda: any(
+                child.__class__.__name__ == "DeviceTextInputPopup"
+                for child in Window.children
+            ),
+            message="timezone search keyboard did not open",
+        )
+        search_popup = next(
+            child
+            for child in Window.children
+            if child.__class__.__name__ == "DeviceTextInputPopup"
+        )
+        search_popup.ids.textInput.text = "london"
+        search_popup.submit()
+        await wait_for(lambda: search_popup not in Window.children)
+        await wait_for(lambda: popup.ids.searchButton.text == "Search: london")
+        assert [b.text for b in popup.ids.zoneGrid.children] == ["Europe/London"]
+    finally:
+        if search_popup is not None and search_popup in Window.children:
+            search_popup.dismiss(animation=False, force=True)
+        if popup in Window.children:
+            popup.dismiss(animation=False, force=True)
 
 
 @pytest.mark.asyncio
@@ -403,7 +604,7 @@ async def test_datetime_popup_unavailable_does_not_crash(kivy_app):
     await wait_for(lambda: "not available" in popup.ids.statusLabel.text)
     try:
         assert popup.ids.ntpButton.disabled is True
-        assert popup.ids.timezoneSpinner.disabled is True
+        assert popup.ids.timezoneButton.disabled is True
         assert popup.ids.manualTimeButton.disabled is True
     finally:
         if popup in Window.children:

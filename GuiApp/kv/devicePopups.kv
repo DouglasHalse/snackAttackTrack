@@ -141,6 +141,137 @@
                 text: "Close"
                 on_release: root.close()
 
+<DeviceTimeField>:
+    background_normal: ''
+    background_down: ''
+    background_color: 1, 1, 1, 1
+    color: 0, 0, 0, 1
+    font_size: 20
+    halign: 'left'
+    valign: 'middle'
+    text_size: self.width - 24, None
+
+<DeviceTextInputPopup>:
+    size_hint: (0.95, 0.92)
+    canvas:
+        Color:
+            rgba: app.colors["secondary_background"]
+        SmoothRoundedRectangle:
+            pos: self.pos
+            size: self.size
+    BoxLayout:
+        orientation: 'vertical'
+        padding: 14
+        spacing: 8
+        Label:
+            id: titleLabel
+            text: "Enter text"
+            size_hint_y: None
+            height: 34
+            bold: True
+            font_size: 24
+        TextInput:
+            id: textInput
+            multiline: False
+            write_tab: False
+            font_size: 22
+            padding: 10, 8
+            size_hint_y: None
+            height: 46
+        GridLayout:
+            rows: 1
+            size_hint_y: None
+            height: 46
+            spacing: 10
+            DevicePopupActionButton:
+                text: "Done"
+                on_release: root.submit()
+            DevicePopupButton:
+                text: "Cancel"
+                on_release: root.cancel()
+        VKeyboard:
+            id: virtualKeyboard
+            layout: "keyboards/swedishKeyboardLayout.json"
+
+<TimezoneButton>:
+    size_hint_y: None
+    height: 42
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["orange_button"] if root.is_current else app.colors["button"]
+    color: 0, 0, 0, 1
+    font_size: 16
+    text_size: self.width - 10, None
+    halign: 'center'
+    valign: 'middle'
+    shorten: True
+    shorten_from: 'center'
+
+<TimezoneRegionButton>:
+    size_hint_y: None
+    height: 38
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["orange_button"] if root.is_active else app.colors["button"]
+    color: 0, 0, 0, 1
+    font_size: 17
+
+<TimezonePickerPopup>:
+    size_hint: (0.95, 0.94)
+    canvas:
+        Color:
+            rgba: app.colors["secondary_background"]
+        SmoothRoundedRectangle:
+            pos: self.pos
+            size: self.size
+    GridLayout:
+        cols: 1
+        padding: 14
+        spacing: 8
+        Label:
+            text: "Timezone"
+            size_hint_y: None
+            height: 30
+            bold: True
+            font_size: 26
+        GridLayout:
+            rows: 1
+            size_hint_y: None
+            height: 42
+            spacing: 8
+            DevicePopupButton:
+                id: searchButton
+                text: "Search city or region"
+                font_size: 18
+                on_release: root.open_search()
+            DevicePopupButton:
+                id: clearSearchButton
+                text: "Clear"
+                size_hint_x: None
+                width: 84
+                disabled: True
+                on_release: root.clear_search()
+        GridLayout:
+            id: regionGrid
+            cols: 4
+            spacing: 6
+            size_hint_y: None
+            height: self.minimum_height
+        ScrollView:
+            do_scroll_x: False
+            GridLayout:
+                id: zoneGrid
+                cols: 2
+                spacing: 6
+                size_hint_y: None
+                height: self.minimum_height
+        DevicePopupButton:
+            id: closeButton
+            text: "Close"
+            size_hint_y: None
+            height: 42
+            on_release: root.close()
+
 <DateTimePopup>:
     size_hint: (0.95, 0.94)
     canvas:
@@ -156,14 +287,24 @@
         Label:
             text: "Date & time"
             size_hint_y: None
-            height: 34
+            height: 30
             bold: True
             font_size: 26
+        Label:
+            id: timeLabel
+            text: "--"
+            size_hint_y: None
+            height: 38
+            bold: True
+            font_size: 24
+            text_size: self.size
+            halign: 'center'
+            valign: 'middle'
         Label:
             id: statusLabel
             text: "Loading time settings..."
             size_hint_y: None
-            height: 66
+            height: 44
             font_size: 18
             text_size: self.size
             halign: 'center'
@@ -172,21 +313,18 @@
             id: ntpButton
             text: "Automatic time (NTP): On"
             size_hint_y: None
-            height: 46
+            height: 42
             on_release: root.toggle_ntp()
-        Spinner:
-            id: timezoneSpinner
+        DevicePopupButton:
+            id: timezoneButton
+            text: "Timezone"
             size_hint_y: None
-            height: 46
-            font_size: 20
-            color: 0, 0, 0, 1
-            background_normal: ''
-            background_down: ''
-            background_color: 1, 1, 1, 1
+            height: 42
+            on_release: root.choose_timezone()
         Label:
             text: "Set clock manually (turn off automatic time first). This device has no hardware clock; manual time resets on power loss."
             size_hint_y: None
-            height: 48
+            height: 42
             font_size: 14
             text_size: self.size
             halign: 'center'
@@ -194,25 +332,22 @@
         GridLayout:
             rows: 1
             size_hint_y: None
-            height: 46
+            height: 44
             spacing: 8
-            TextInput:
+            DeviceTimeField:
                 id: manualTimeInput
-                multiline: False
-                write_tab: False
-                font_size: 20
                 hint_text: "YYYY-MM-DD HH:MM:SS"
             DevicePopupActionButton:
                 id: manualTimeButton
                 text: "Set time"
                 size_hint_x: None
-                width: 150
+                width: 130
                 on_release: root.set_manual_time()
         DevicePopupButton:
             id: closeButton
             text: "Close"
             size_hint_y: None
-            height: 46
+            height: 42
             on_release: root.close()
 
 <SystemInfoPopup>:

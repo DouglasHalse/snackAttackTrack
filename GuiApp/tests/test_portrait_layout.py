@@ -12,6 +12,7 @@ from widgets.deviceSettingsSection import OrientationPickerPopup
 from widgets.popups.devicePopups import (
     DateTimePopup,
     SystemInfoPopup,
+    TimezonePickerPopup,
     WifiPasswordPopup,
 )
 
@@ -65,6 +66,9 @@ class _FakeTimeService:
 
     def list_timezones(self):
         return ["Europe/Stockholm", "Europe/London"]
+
+    def current_time(self):
+        return "Thu 2026-12-17 12:58:59 CET"
 
 
 class _FakeInfoService:
@@ -152,7 +156,20 @@ async def test_portrait_device_popups_fit(app):
         await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
         await wait_until_stable(lambda: popup.height, frames=2)
         _assert_inside_window(popup)
+        _assert_inside_window(popup.ids.manualTimeInput)
         time_popup.close()
+
+        picker = TimezonePickerPopup(
+            timezones=["Europe/Stockholm", "Europe/London", "America/New_York"],
+            current="Europe/Stockholm",
+            on_select=lambda _zone: None,
+        )
+        picker.open()
+        popup = await _find_popup(TimezonePickerPopup)
+        await wait_until_stable(lambda: popup.height, frames=2)
+        _assert_inside_window(popup)
+        assert popup.ids.zoneGrid.height > 0
+        picker.dismiss(animation=False)
 
         info_popup = SystemInfoPopup(systemInfoService=_FakeInfoService())
         info_popup.open()
