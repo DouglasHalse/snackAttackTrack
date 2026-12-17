@@ -137,6 +137,8 @@ def test_app_stage_copies_payload_and_metadata(tmp_path):
     assert (rootfs / "etc" / "snackattack-image").read_text(
         encoding="utf-8"
     ) == "image_name=test\n"
+    script = (STAGE_DIR / "01-app" / "00-run.sh").read_text(encoding="utf-8")
+    assert "chmod -R a+rX,go-w" in script
 
 
 def test_system_stage_boot_config_is_idempotent(tmp_path):
@@ -249,6 +251,10 @@ def test_device_rules_stage_copies_overlay(tmp_path):
     assert (rootfs / "etc/udev/rules.d/99-snackattack-usb.rules").is_file()
     assert (rootfs / "etc/polkit-1/rules.d/50-snackattack-usb.rules").is_file()
     assert (rootfs / "media/snackattack_usb").is_dir()
+    script = (STAGE_DIR / "03-device-rules" / "00-run.sh").read_text(encoding="utf-8")
+    assert "chmod 0755" in script
+    assert '"${ROOTFS_DIR}/etc/polkit-1/rules.d"' in script
+    assert '"${ROOTFS_DIR}/etc/udev/rules.d"' in script
 
 
 def test_cleanup_stage_purges_build_tools_and_caches():
