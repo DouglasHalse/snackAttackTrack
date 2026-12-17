@@ -93,6 +93,19 @@ backlight support and the USB mount helper at
 6. Power -> Reboot and Power -> Shut down work from the app; logs contain no
    startup errors.
 
+## Verified local build (2026-12-17)
+
+- Built locally from `feat/pi-image-build` commit `161dabf` on Docker Desktop
+  (Windows): `dist/pi-image/snackattack-local-161dabfb0f67.img.xz`, **546 MB**
+  compressed (2.83 GiB raw), build time ~25 minutes, `sha256sum -c` OK.
+- Inspected the image before flashing: `/home/pi/snackAttackTrack` contains the
+  app payload + venv with Kivy/RPi.GPIO/mfrc522/spidev, `/etc/snackattack-image`
+  records the source commit, crontab has the kiosk `@reboot` line, polkit/udev
+  rules and `/usr/local/bin/snackattack-mount.sh` are present with normal
+  permissions, and `config.txt`/`cmdline.txt` contain the KMSDRM/SPI/rotate/SE
+  settings.
+- On-device flash/boot smoke test is the remaining validation step.
+
 ## Future release builds
 
 The reusable stage lives at `pi-image/stage-snackattack/`. A future release
