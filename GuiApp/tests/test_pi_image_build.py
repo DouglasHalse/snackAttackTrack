@@ -372,3 +372,4 @@ def test_dry_run_default_name_is_local_snapshot(tmp_path):
         line for line in config.splitlines() if line.startswith("IMG_NAME=")
     )
     assert name_line.startswith('IMG_NAME="snackattack-local-')
+    assert "unknown" not in name_line

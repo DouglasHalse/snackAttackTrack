@@ -54,6 +54,7 @@ host_path() {
         printf '%s\n' "$1"
     fi
 }
+GIT_REPO="$(host_path "$REPO_ROOT")"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -111,11 +112,11 @@ esac
 [ -d "$STAGE_SOURCE" ] || die "missing stage directory: $STAGE_SOURCE"
 
 if [ -z "$NAME" ]; then
-    if command -v git >/dev/null 2>&1 && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-        GIT_SHORT="$(git -C "$REPO_ROOT" rev-parse --short=12 HEAD)"
-        GIT_COMMIT="$(git -C "$REPO_ROOT" rev-parse HEAD)"
-        GIT_BRANCH="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)"
-        if [ -n "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no)" ]; then
+    if command -v git >/dev/null 2>&1 && git -C "$GIT_REPO" rev-parse --git-dir >/dev/null 2>&1; then
+        GIT_SHORT="$(git -C "$GIT_REPO" rev-parse --short=12 HEAD)"
+        GIT_COMMIT="$(git -C "$GIT_REPO" rev-parse HEAD)"
+        GIT_BRANCH="$(git -C "$GIT_REPO" rev-parse --abbrev-ref HEAD)"
+        if [ -n "$(git -C "$GIT_REPO" status --porcelain --untracked-files=no)" ]; then
             GIT_DIRTY="true"
             NAME="snackattack-local-${GIT_SHORT}-dirty"
         else
@@ -130,9 +131,9 @@ if [ -z "$NAME" ]; then
         NAME="snackattack-local-unknown"
     fi
 else
-    GIT_COMMIT="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
-    GIT_BRANCH="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
-    if [ -n "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    GIT_COMMIT="$(git -C "$GIT_REPO" rev-parse HEAD 2>/dev/null || echo unknown)"
+    GIT_BRANCH="$(git -C "$GIT_REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+    if [ -n "$(git -C "$GIT_REPO" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
         GIT_DIRTY="true"
     else
         GIT_DIRTY="false"
@@ -226,10 +227,14 @@ fi
 
 command -v git >/dev/null 2>&1 || die "git is required to clone pi-gen"
 PIGEN_DIR="${WORK_DIR}/pi-gen"
+PIGEN_DIR_GIT="$(host_path "$PIGEN_DIR")"
 if [ ! -d "${PIGEN_DIR}/.git" ]; then
-    git clone --branch "$PIGEN_BRANCH" --single-branch "$PIGEN_REPO_URL" "$PIGEN_DIR"
+    git -c core.autocrlf=false clone --branch "$PIGEN_BRANCH" --single-branch "$PIGEN_REPO_URL" "$PIGEN_DIR_GIT"
 fi
-echo "pi-gen commit: $(git -C "$PIGEN_DIR" rev-parse --short=12 HEAD)"
+git -C "$PIGEN_DIR_GIT" config core.autocrlf false
+find "$PIGEN_DIR" -path "${PIGEN_DIR}/.git" -prune -o -type f -exec grep -Il $'\r' {} + 2>/dev/null \
+    | while IFS= read -r crlf_file; do sed -i 's/\r$//' "$crlf_file"; done || true
+echo "pi-gen commit: $(git -C "$PIGEN_DIR_GIT" rev-parse --short=12 HEAD)"
 
 rm -rf "${WORK_DIR}/work/${NAME}" "${WORK_DIR}/deploy"
 mkdir -p "${WORK_DIR}/work" "${WORK_DIR}/deploy"
@@ -241,13 +246,7 @@ if [ "$MODE" = "docker" ]; then
         --name "snackattack-pi-gen-build-$$" \
         --volume "${HOST_WORK_DIR}:/work" \
         "$PIGEN_IMAGE" \
-        bash -e -o pipefail -c '
-            (mount binfmt_misc -t binfmt_misc /proc/sys/fs/binfmt_misc || true) &&
-            dpkg-reconfigure qemu-user-static &&
-            touch /pi-gen/stage2/SKIP_IMAGES &&
-            cd /pi-gen &&
-            ./build.sh -c /work/config
-        '
+        bash -e -o pipefail -c '(mount binfmt_misc -t binfmt_misc /proc/sys/fs/binfmt_misc || true) && dpkg-reconfigure qemu-user-static && touch /pi-gen/stage2/SKIP_IMAGES && cd /pi-gen && ./build.sh -c /work/config'
 else
     if [ "$(id -u)" -ne 0 ]; then
         command -v sudo >/dev/null 2>&1 || die "native mode needs root or sudo"
