@@ -185,8 +185,8 @@ if [ "$MODE" = "docker" ]; then
         docker info >/dev/null 2>&1 || die "Docker daemon is not running"
     fi
     STAGE_LIST_PATH="/work/stage-snackattack"
-    BUILD_WORK_DIR="/work/work/${NAME}"
-    BUILD_DEPLOY_DIR="/work/deploy"
+    BUILD_WORK_DIR="/pi-work/work/${NAME}"
+    BUILD_DEPLOY_DIR="/pi-work/deploy"
 else
     [ "$(uname -s)" = "Linux" ] || die "native mode requires Linux"
     STAGE_LIST_PATH="$STAGE_DIR"
@@ -242,11 +242,36 @@ mkdir -p "${WORK_DIR}/work" "${WORK_DIR}/deploy"
 if [ "$MODE" = "docker" ]; then
     docker build --build-arg BASE_IMAGE=debian:bookworm -t "$PIGEN_IMAGE" "$(host_path "$PIGEN_DIR")"
     HOST_WORK_DIR="$(host_path "$WORK_DIR")"
-    docker run --rm --privileged \
+    VOLUME_NAME="snackattack-pi-work-$$"
+    docker volume create "$VOLUME_NAME" >/dev/null
+    BUILD_OK=0
+    if docker run --rm --privileged \
         --name "snackattack-pi-gen-build-$$" \
         --volume "${HOST_WORK_DIR}:/work" \
+        --volume "${VOLUME_NAME}:/pi-work" \
         "$PIGEN_IMAGE" \
-        bash -e -o pipefail -c '(mount binfmt_misc -t binfmt_misc /proc/sys/fs/binfmt_misc || true) && dpkg-reconfigure qemu-user-static && touch /pi-gen/stage2/SKIP_IMAGES && cd /pi-gen && ./build.sh -c /work/config'
+        bash -e -o pipefail -c '(mount binfmt_misc -t binfmt_misc /proc/sys/fs/binfmt_misc || true) && dpkg-reconfigure qemu-user-static && touch /pi-gen/stage2/SKIP_IMAGES && cd /pi-gen && ./build.sh -c /work/config'; then
+        BUILD_OK=1
+    fi
+    if [ "$BUILD_OK" -eq 1 ]; then
+        docker run --rm \
+            --volume "${VOLUME_NAME}:/pi-work" \
+            --volume "${HOST_WORK_DIR}:/work" \
+            "$PIGEN_IMAGE" \
+            bash -c 'rm -rf /work/deploy && mkdir -p /work/deploy && cp -a /pi-work/deploy/. /work/deploy/'
+    else
+        docker run --rm \
+            --volume "${VOLUME_NAME}:/pi-work" \
+            --volume "${HOST_WORK_DIR}:/work" \
+            "$PIGEN_IMAGE" \
+            bash -c 'rm -rf /work/work && mkdir -p /work/work && (cd /pi-work && find work -maxdepth 3 -name "*.log" -print0 2>/dev/null | tar --null -T - -cf - 2>/dev/null) | (cd /work && tar xf - 2>/dev/null) || true'
+    fi
+    if [ "$KEEP_WORK" -eq 0 ]; then
+        docker volume rm "$VOLUME_NAME" >/dev/null 2>&1 || true
+    else
+        echo "Docker work volume kept: $VOLUME_NAME"
+    fi
+    [ "$BUILD_OK" -eq 1 ] || exit 1
 else
     if [ "$(id -u)" -ne 0 ]; then
         command -v sudo >/dev/null 2>&1 || die "native mode needs root or sudo"
