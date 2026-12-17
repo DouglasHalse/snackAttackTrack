@@ -59,10 +59,13 @@ class BrightnessRow(GridLayout):
         self.ids.brightnessSlider.value = current
         self.ids.brightnessValue.text = f"{current}%"
         self.ids.brightnessSlider.bind(value=self._on_slider_value)
-        self.ids.brightnessSlider.bind(on_value_committed=self.commit_brightness)
+        self.ids.brightnessSlider.bind(on_value_committed=self._on_value_committed)
 
     def _on_slider_value(self, _slider, value):
         self.ids.brightnessValue.text = f"{int(round(value))}%"
+
+    def _on_value_committed(self, _slider, value):
+        self.commit_brightness(value)
 
     def commit_brightness(self, value):
         """Apply a brightness percentage to the screen and persist it."""
