@@ -5,6 +5,7 @@ Tests for app startup: keyboard shortcuts, lifecycle hooks and CLI arguments.
 # pylint: disable=redefined-outer-name,protected-access,import-outside-toplevel
 
 import logging
+import os
 import runpy
 import sys
 from unittest import mock
@@ -85,6 +86,40 @@ class TestKeyboardShortcuts:
         assert (
             app_with_nothing._on_keyboard_down(None, keycode, None, None, None) is False
         )
+
+
+class TestDefaultPaths:
+    """Data paths must resolve to the project root regardless of cwd."""
+
+    def test_default_paths_are_anchored_to_project_root(self, main_module):
+        assert main_module.DEFAULT_DATABASE_PATH == os.path.join(
+            main_module.PROJECT_ROOT, "database.db"
+        )
+        assert main_module.DEFAULT_SETTINGS_PATH == os.path.join(
+            main_module.PROJECT_ROOT, "settings.json"
+        )
+        assert os.path.isabs(main_module.DEFAULT_DATABASE_PATH)
+        assert os.path.isabs(main_module.DEFAULT_SETTINGS_PATH)
+
+    def test_app_defaults_do_not_depend_on_cwd(
+        self, main_module, monkeypatch, tmp_path
+    ):
+        monkeypatch.chdir(tmp_path)
+        settings_manager = mock.MagicMock()
+        with mock.patch.object(
+            main_module, "SettingsManager", return_value=settings_manager
+        ) as settings_cls:
+            with mock.patch.object(
+                main_module, "DatabaseConnector"
+            ) as database_cls, mock.patch.object(main_module, "Window"):
+                main_module.snackAttackTrackApp(use_inspector=False)
+
+        settings_cls.assert_called_once_with(main_module.DEFAULT_SETTINGS_PATH)
+        database_cls.assert_called_once_with(
+            database_path=main_module.DEFAULT_DATABASE_PATH
+        )
+        assert not (tmp_path / "database.db").exists()
+        assert not (tmp_path / "settings.json").exists()
 
 
 class TestBuildInspector:
