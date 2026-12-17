@@ -68,7 +68,12 @@ from widgets.wheelOfSnacksScreen import WheelOfSnacksScreen
 # pylint: enable=unused-import
 
 
-resource_add_path("GuiApp")
+_GUI_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(_GUI_DIR)
+DEFAULT_SETTINGS_PATH = os.path.join(PROJECT_ROOT, "settings.json")
+DEFAULT_DATABASE_PATH = os.path.join(PROJECT_ROOT, "database.db")
+
+resource_add_path(_GUI_DIR)
 
 
 class AppExceptionHandler(ExceptionHandler):
@@ -89,8 +94,8 @@ class snackAttackTrackApp(App):
     def __init__(
         self,
         use_inspector=True,
-        settings_path="settings.json",
-        database_path="database.db",
+        settings_path=DEFAULT_SETTINGS_PATH,
+        database_path=DEFAULT_DATABASE_PATH,
     ):
         self.title = "Snack Attack Track"
         self.settingsManager: SettingsManager = self.create_settings_manager(
