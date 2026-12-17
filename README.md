@@ -101,6 +101,10 @@ Add the line:
 @reboot /home/pi/snackAttackTrack/run.sh
 ```
 
+#### Device settings
+
+System Settings has **Device** rows for screen orientation (0°/90°/180°/270° with a four-corner touch test), screen brightness, Wi-Fi, date & time and system info, plus **Power** rows to restart the app, reboot or shut down the device. Hardware settings are stored in an untracked `device_settings.json` in the repo root and are not included in store backups. See [`docs/pi-device-settings.md`](docs/pi-device-settings.md) for the verified Raspberry Pi details and polkit rules installed by `setup_pi.sh`.
+
 ### Debugging gui layouts
 1. Press <kbd>^ Ctrl</kbd> + <kbd>E</kbd> to start kivy inspector
 
