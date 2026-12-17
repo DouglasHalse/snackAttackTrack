@@ -1,0 +1,19 @@
+#:kivy 2.1.0
+
+<ProgressPopup>:
+    size_hint: (0.7, 0.5)
+    auto_dismiss: False
+    canvas:
+        Color:
+            rgba: app.colors["secondary_background"]
+        SmoothRoundedRectangle:
+            pos: self.pos
+            size: self.size
+    Label:
+        id: progressLabel
+        text: "Working..."
+        text_size: self.size
+        font_size: self.width / 16
+        halign: 'center'
+        valign: 'middle'
+        bold: True
