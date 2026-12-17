@@ -1,6 +1,7 @@
 """Portrait (480x800) layout checks for the four orientation presets."""
 
 # pylint: disable=redefined-outer-name,protected-access,import-outside-toplevel
+# pylint: disable=duplicate-code
 
 import pytest
 from kivy.core.window import Window
