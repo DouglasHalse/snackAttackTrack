@@ -21,6 +21,47 @@ polkit.addRule(function(action, subject) {
 });
 EOF
 
+# Let the kiosk manage Wi-Fi connections (NetworkManager) from the app.
+sudo tee /etc/polkit-1/rules.d/50-snackattack-network.rules > /dev/null <<'EOF'
+polkit.addRule(function(action, subject) {
+    if (subject.user !== "pi") {
+        return;
+    }
+    if (action.id === "org.freedesktop.NetworkManager.network-control" ||
+        action.id === "org.freedesktop.NetworkManager.wifi.scan" ||
+        action.id === "org.freedesktop.NetworkManager.enable-disable-wifi" ||
+        action.id === "org.freedesktop.NetworkManager.enable-disable-network" ||
+        action.id === "org.freedesktop.NetworkManager.settings.modify.system" ||
+        action.id === "org.freedesktop.NetworkManager.settings.modify.own" ||
+        action.id === "org.freedesktop.NetworkManager.settings.modify.hostname") {
+        return polkit.Result.YES;
+    }
+});
+EOF
+
+# Let the kiosk change time/timezone and reboot/shutdown the device.
+sudo tee /etc/polkit-1/rules.d/50-snackattack-system.rules > /dev/null <<'EOF'
+polkit.addRule(function(action, subject) {
+    if (subject.user !== "pi") {
+        return;
+    }
+    if (action.id === "org.freedesktop.timedate1.set-time" ||
+        action.id === "org.freedesktop.timedate1.set-timezone" ||
+        action.id === "org.freedesktop.timedate1.set-ntp" ||
+        action.id === "org.freedesktop.login1.power-off" ||
+        action.id === "org.freedesktop.login1.power-off-multiple-sessions" ||
+        action.id === "org.freedesktop.login1.reboot" ||
+        action.id === "org.freedesktop.login1.reboot-multiple-sessions") {
+        return polkit.Result.YES;
+    }
+});
+EOF
+
+# Keep the DSI backlight writable by the pi (video group) from the app.
+sudo tee /etc/udev/rules.d/99-snackattack-backlight.rules > /dev/null <<'EOF'
+SUBSYSTEM=="backlight", ACTION=="add", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod 0664 /sys/class/backlight/%k/brightness"
+EOF
+
 # Check if venv already exists
 if [ -d "./venv" ]
 then
