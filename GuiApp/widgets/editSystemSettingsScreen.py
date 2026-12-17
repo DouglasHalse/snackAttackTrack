@@ -21,7 +21,10 @@ from kivy.uix.spinner import SpinnerOption
 from logger import get_logger
 from usb_manager import USBError, USBManager
 from widgets.GridLayoutScreen import GridLayoutScreen
-from widgets.deviceSettingsSection import create_device_settings_section
+from widgets.deviceSettingsSection import (
+    create_device_settings_section,
+    create_power_settings_section,
+)
 from widgets.popups.backupSelectionPopup import BackupSelectionPopup
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.popups.progressPopup import ProgressPopup
@@ -277,6 +280,10 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         deviceSection = create_device_settings_section(
             settings_manager=self.manager.settingsManager
         )
+        powerSection = create_power_settings_section(
+            settings_manager=self.manager.settingsManager,
+            beforePoweroff=self._prepare_for_power_action,
+        )
 
         # Navigation settings
         navigationSection = SettingsSection(sectionName="Navigation")
@@ -465,6 +472,14 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         self.ids["settingsLayout"].add_widget(loggingSection)
         self.ids["settingsLayout"].add_widget(debugSection)
         self.ids["settingsLayout"].add_widget(backupSection)
+        self.ids["settingsLayout"].add_widget(powerSection)
+
+    def _prepare_for_power_action(self):
+        """Close the database cleanly before a reboot or shutdown."""
+        try:
+            self.manager.database.close()
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.exception("Failed to close database before power action")
 
     # pylint: enable=too-many-locals
 

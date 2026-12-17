@@ -1,0 +1,249 @@
+#:kivy 2.1.0
+
+<DevicePopupButton>:
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["button"]
+    color: 0, 0, 0, 1
+    font_size: 20
+
+<DevicePopupActionButton>:
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["orange_button"]
+    color: 0, 0, 0, 1
+    font_size: 20
+
+<WifiEntryButton>:
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["button"]
+    color: 0, 0, 0, 1
+    font_size: 20
+    halign: 'left'
+    valign: 'middle'
+    text_size: self.width - 20, None
+
+<WifiForgetButton>:
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["orange_button"]
+    color: 1, 1, 1, 1
+    font_size: 18
+
+<WifiNetworkRow>:
+    size_hint_y: None
+    height: 80
+    spacing: 8
+    WifiEntryButton:
+        id: ssidButton
+        size_hint_x: 1
+    WifiForgetButton:
+        id: forgetButton
+        text: "Forget"
+        size_hint_x: None
+        width: 100
+
+<WifiPasswordPopup>:
+    size_hint: (0.95, 0.92)
+    canvas:
+        Color:
+            rgba: app.colors["secondary_background"]
+        SmoothRoundedRectangle:
+            pos: self.pos
+            size: self.size
+    BoxLayout:
+        orientation: 'vertical'
+        padding: 14
+        spacing: 8
+        Label:
+            id: ssidLabel
+            text: "Connect to Wi-Fi"
+            size_hint_y: None
+            height: 34
+            bold: True
+            font_size: 24
+        TextInput:
+            id: passwordInput
+            password: True
+            multiline: False
+            write_tab: False
+            size_hint_y: None
+            height: 52
+            font_size: 26
+        Label:
+            id: messageLabel
+            text: ""
+            size_hint_y: None
+            height: 22
+            font_size: 18
+        GridLayout:
+            rows: 1
+            size_hint_y: None
+            height: 52
+            spacing: 10
+            DevicePopupActionButton:
+                text: "Connect"
+                on_release: root.connect()
+            DevicePopupActionButton:
+                text: "Cancel"
+                on_release: root.cancel()
+        VKeyboard:
+            id: virtualKeyboard
+            layout: "keyboards/swedishKeyboardLayout.json"
+
+<WifiPopup>:
+    size_hint: (0.96, 0.94)
+    canvas:
+        Color:
+            rgba: app.colors["secondary_background"]
+        SmoothRoundedRectangle:
+            pos: self.pos
+            size: self.size
+    GridLayout:
+        cols: 1
+        padding: 14
+        spacing: 8
+        Label:
+            text: "Wi-Fi"
+            size_hint_y: None
+            height: 34
+            bold: True
+            font_size: 26
+        Label:
+            id: statusLabel
+            text: "Looking for Wi-Fi networks..."
+            size_hint_y: None
+            height: 44
+            font_size: 19
+            text_size: self.size
+            halign: 'center'
+            valign: 'middle'
+        ScrollView:
+            do_scroll_x: False
+            GridLayout:
+                id: networkList
+                cols: 1
+                spacing: 6
+                size_hint_y: None
+                height: self.minimum_height
+        GridLayout:
+            rows: 1
+            size_hint_y: None
+            height: 52
+            spacing: 10
+            DevicePopupButton:
+                id: rescanButton
+                text: "Rescan"
+                on_release: root.refresh()
+            DevicePopupButton:
+                id: closeButton
+                text: "Close"
+                on_release: root.close()
+
+<DateTimePopup>:
+    size_hint: (0.95, 0.94)
+    canvas:
+        Color:
+            rgba: app.colors["secondary_background"]
+        SmoothRoundedRectangle:
+            pos: self.pos
+            size: self.size
+    GridLayout:
+        cols: 1
+        padding: 14
+        spacing: 8
+        Label:
+            text: "Date & time"
+            size_hint_y: None
+            height: 34
+            bold: True
+            font_size: 26
+        Label:
+            id: statusLabel
+            text: "Loading time settings..."
+            size_hint_y: None
+            height: 66
+            font_size: 18
+            text_size: self.size
+            halign: 'center'
+            valign: 'middle'
+        DevicePopupButton:
+            id: ntpButton
+            text: "Automatic time (NTP): On"
+            size_hint_y: None
+            height: 46
+            on_release: root.toggle_ntp()
+        Spinner:
+            id: timezoneSpinner
+            size_hint_y: None
+            height: 46
+            font_size: 20
+            color: 0, 0, 0, 1
+            background_normal: ''
+            background_down: ''
+            background_color: 1, 1, 1, 1
+        Label:
+            text: "Set clock manually (turn off automatic time first). This device has no hardware clock; manual time resets on power loss."
+            size_hint_y: None
+            height: 48
+            font_size: 14
+            text_size: self.size
+            halign: 'center'
+            valign: 'middle'
+        GridLayout:
+            rows: 1
+            size_hint_y: None
+            height: 46
+            spacing: 8
+            TextInput:
+                id: manualTimeInput
+                multiline: False
+                write_tab: False
+                font_size: 20
+                hint_text: "YYYY-MM-DD HH:MM:SS"
+            DevicePopupActionButton:
+                id: manualTimeButton
+                text: "Set time"
+                size_hint_x: None
+                width: 150
+                on_release: root.set_manual_time()
+        DevicePopupButton:
+            id: closeButton
+            text: "Close"
+            size_hint_y: None
+            height: 46
+            on_release: root.close()
+
+<SystemInfoPopup>:
+    size_hint: (0.95, 0.92)
+    canvas:
+        Color:
+            rgba: app.colors["secondary_background"]
+        SmoothRoundedRectangle:
+            pos: self.pos
+            size: self.size
+    GridLayout:
+        cols: 1
+        padding: 14
+        spacing: 8
+        Label:
+            text: "System info"
+            size_hint_y: None
+            height: 34
+            bold: True
+            font_size: 26
+        ScrollView:
+            do_scroll_x: False
+            GridLayout:
+                id: infoList
+                cols: 2
+                spacing: 4
+                size_hint_y: None
+                height: self.minimum_height
+        DevicePopupButton:
+            id: closeButton
+            text: "Close"
+            size_hint_y: None
+            height: 46
+            on_release: root.close()

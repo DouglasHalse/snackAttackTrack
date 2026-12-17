@@ -1,0 +1,501 @@
+"""Tests for Wi-Fi, time, system info popups and power controls."""
+
+# pylint: disable=redefined-outer-name,protected-access
+
+import pytest
+from kivy.core.window import Window
+
+from device.errors import DeviceError
+from device.network import NetworkStatus, WifiNetwork, WifiProfile
+from device.system import TimeStatus
+from tests.helpers import wait_for
+from widgets.popups.devicePopups import (
+    DateTimePopup,
+    PowerController,
+    SystemInfoPopup,
+    WifiPasswordPopup,
+    WifiPopup,
+    WifiNetworkRow,
+    _extract_datetime,
+)
+from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
+
+
+class _FakePopup:
+    def __init__(self, message=None, button_text="Close", on_close=None, **kwargs):
+        self.message = message
+        self.button_text = button_text
+        self.on_close = on_close
+        self.opened = False
+
+    def open(self):
+        self.opened = True
+
+
+class _FakeProgress:
+    def __init__(self, message="", **kwargs):
+        self.message = message
+        self.dismissed = False
+        self.opened = False
+
+    def open(self):
+        self.opened = True
+
+    def set_message(self, message):
+        self.message = message
+
+    def dismiss(self, animation=False):
+        self.dismissed = True
+
+
+class _FakeNetworkService:
+    def __init__(self, connect_error=None):
+        self.connect_error = connect_error
+        self.connected = []
+        self.forgotten = []
+        self.scan_calls = 0
+        self.available_result = True
+
+    def available(self):
+        return self.available_result
+
+    def status(self):
+        return NetworkStatus(
+            available=True,
+            connected_ssid="HomeNet",
+            signal=82,
+            ipv4="192.168.0.83",
+            wifi_enabled=True,
+        )
+
+    def scan(self, rescan=True, timeout=20):
+        self.scan_calls += 1
+        return [
+            WifiNetwork("HomeNet", 82, "WPA2", in_use=True, known=False),
+            WifiNetwork("Cafe", 65, "WPA2", known=True),
+            WifiNetwork("Guest", 40, "", known=False),
+        ]
+
+    def saved_profiles(self):
+        return [WifiProfile(uuid="uuid-cafe", name="Cafe")]
+
+    def connect(self, ssid, password=None, hidden=False, timeout=60):
+        if self.connect_error is not None:
+            raise self.connect_error
+        self.connected.append((ssid, password))
+
+    def forget(self, uuid):
+        self.forgotten.append(uuid)
+
+
+class _FakeTimeService:
+    def __init__(self, fail_on=None):
+        self.fail_on = fail_on
+        self.ntp_calls = []
+        self.timezone_calls = []
+        self.time_calls = []
+
+    def status(self):
+        return TimeStatus(
+            timezone="Europe/Stockholm",
+            ntp=True,
+            synchronized=True,
+            local_time="Thu 2026-12-17 12:58:59 CET",
+        )
+
+    def list_timezones(self):
+        return ["Europe/Stockholm", "Europe/London"]
+
+    def set_ntp(self, enabled):
+        if self.fail_on == "ntp":
+            raise DeviceError("NTP change denied")
+        self.ntp_calls.append(enabled)
+
+    def set_timezone(self, zone):
+        if self.fail_on == "timezone":
+            raise DeviceError("Timezone change denied")
+        self.timezone_calls.append(zone)
+
+    def set_time(self, date_time):
+        if self.fail_on == "time":
+            raise DeviceError("Time change denied")
+        self.time_calls.append(date_time)
+
+
+class _FakePowerService:
+    def __init__(self, error=None):
+        self.error = error
+        self.calls = []
+
+    def reboot(self):
+        if self.error is not None:
+            raise self.error
+        self.calls.append("reboot")
+
+    def poweroff(self):
+        if self.error is not None:
+            raise self.error
+        self.calls.append("poweroff")
+
+
+class _FakeInfoService:
+    def collect(self):
+        return [("App version", "1.0.0"), ("Device", "Test Pi")]
+
+
+@pytest.mark.asyncio
+async def test_wifi_popup_shows_status_and_networks(kivy_app):
+    service = _FakeNetworkService()
+    popup = WifiPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        progressFactory=_FakeProgress,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(
+        lambda: len(popup.ids.networkList.children) == 3,
+        message="wifi list was not populated",
+    )
+    try:
+        assert "Connected to HomeNet" in popup.ids.statusLabel.text
+        assert "192.168.0.83" in popup.ids.statusLabel.text
+        rows = popup.ids.networkList.children
+        assert any(isinstance(row, WifiNetworkRow) for row in rows)
+        home_row = next(row for row in rows if row.network.ssid == "HomeNet")
+        assert home_row.ids.ssidButton.disabled is True
+        cafe_row = next(row for row in rows if row.network.ssid == "Cafe")
+        assert cafe_row.ids.forgetButton.disabled is False
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_wifi_popup_connects_open_network(kivy_app):
+    service = _FakeNetworkService()
+    progress = []
+    popup = WifiPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        progressFactory=lambda **kwargs: progress.append(_FakeProgress(**kwargs))
+        or progress[-1],
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+    try:
+        guest = WifiNetwork("Guest", 40, "")
+        popup.select_network(guest)
+        await wait_for(lambda: service.connected == [("Guest", None)])
+        await wait_for(lambda: progress and progress[0].dismissed)
+        await wait_for(
+            lambda: popup.ids.statusLabel.text == "Connected to Guest."
+            or "Connected to HomeNet" in popup.ids.statusLabel.text
+        )
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_wifi_popup_secured_network_opens_password_prompt(kivy_app):
+    service = _FakeNetworkService()
+    popup = WifiPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        progressFactory=_FakeProgress,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+    password_popup = None
+    try:
+        popup.select_network(WifiNetwork("Cafe", 65, "WPA2"))
+        await wait_for(
+            lambda: any(
+                isinstance(child, WifiPasswordPopup) for child in Window.children
+            ),
+            message="password popup did not open",
+        )
+        password_popup = next(
+            child for child in Window.children if isinstance(child, WifiPasswordPopup)
+        )
+        assert password_popup.ids.ssidLabel.text == "Connect to Cafe"
+        password_popup.ids.passwordInput.text = "secret123"
+        password_popup.connect()
+        await wait_for(lambda: service.connected == [("Cafe", "secret123")])
+        await wait_for(lambda: password_popup not in Window.children)
+    finally:
+        if password_popup is not None and password_popup in Window.children:
+            password_popup.dismiss(animation=False, force=True)
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_wifi_popup_shows_connect_error(kivy_app):
+    service = _FakeNetworkService(connect_error=DeviceError("Wrong Wi-Fi password."))
+    popups = []
+    popup = WifiPopup(
+        networkService=service,
+        popupFactory=lambda *args, **kwargs: popups.append(_FakePopup(*args, **kwargs))
+        or popups[-1],
+        progressFactory=_FakeProgress,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+    try:
+        popup.select_network(WifiNetwork("Guest", 40, ""))
+        await wait_for(lambda: len(popups) == 1)
+        assert popups[0].message == "Wrong Wi-Fi password."
+        assert popups[0].opened
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_wifi_popup_forgets_profile(kivy_app):
+    service = _FakeNetworkService()
+    popup = WifiPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        progressFactory=_FakeProgress,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+    confirmation = None
+    try:
+        cafe_row = next(
+            row for row in popup.ids.networkList.children if row.network.ssid == "Cafe"
+        )
+        cafe_row.ids.forgetButton.dispatch("on_release")
+        await wait_for(
+            lambda: any(
+                isinstance(child, RemoveConfirmationPopup) for child in Window.children
+            )
+        )
+        confirmation = next(
+            child
+            for child in Window.children
+            if isinstance(child, RemoveConfirmationPopup)
+        )
+        assert confirmation.ids.remove_button.text == "Forget"
+        confirmation.remove_button_pressed()
+        await wait_for(lambda: service.forgotten == ["uuid-cafe"])
+        await wait_for(lambda: confirmation not in Window.children)
+    finally:
+        if confirmation is not None and confirmation in Window.children:
+            confirmation.dismiss(animation=False, force=True)
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_wifi_popup_unavailable_message(kivy_app):
+    service = _FakeNetworkService()
+    service.available_result = False
+    popup = WifiPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        progressFactory=_FakeProgress,
+    )
+    popup.open()
+    try:
+        await wait_for(
+            lambda: "not available" in popup.ids.statusLabel.text,
+            message="unavailable message was not shown",
+        )
+        assert popup.ids.rescanButton.disabled is True
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+def test_wifi_password_popup_validates_and_cancels(kivy_app):
+    connected = []
+    canceled = []
+    popup = WifiPasswordPopup(
+        ssid="HomeNet",
+        on_connect=lambda ssid, password: connected.append((ssid, password)),
+        on_cancel=lambda: canceled.append(True),
+    )
+    try:
+        popup.ids.passwordInput.text = ""
+        popup.connect()
+        assert popup.ids.messageLabel.text == "Enter the Wi-Fi password."
+        assert not connected
+        popup.ids.passwordInput.text = "hunter2"
+        popup.connect()
+        assert connected == [("HomeNet", "hunter2")]
+        popup.cancel()
+        assert canceled == [True]
+    finally:
+        if popup in Window.children:
+            popup.dismiss(animation=False, force=True)
+
+
+@pytest.mark.asyncio
+async def test_datetime_popup_loads_and_changes_settings(kivy_app):
+    service = _FakeTimeService()
+    popups = []
+    popup = DateTimePopup(
+        timeService=service,
+        popupFactory=lambda *args, **kwargs: popups.append(_FakePopup(*args, **kwargs))
+        or popups[-1],
+    )
+    popup.open()
+    await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
+    try:
+        assert popup.ids.ntpButton.text == "Automatic time: On"
+        assert popup.ids.manualTimeInput.text == "2026-12-17 12:58:59"
+
+        popup.toggle_ntp()
+        assert service.ntp_calls == [False]
+
+        popup.set_timezone("Europe/London")
+        assert service.timezone_calls == ["Europe/London"]
+
+        popup.ids.manualTimeInput.text = "2026-12-17 13:00:00"
+        popup.set_manual_time()
+        assert service.time_calls == ["2026-12-17 13:00:00"]
+        assert not popups
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_datetime_popup_shows_errors(kivy_app):
+    service = _FakeTimeService(fail_on="time")
+    popups = []
+    popup = DateTimePopup(
+        timeService=service,
+        popupFactory=lambda *args, **kwargs: popups.append(_FakePopup(*args, **kwargs))
+        or popups[-1],
+    )
+    popup.open()
+    await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
+    try:
+        popup.ids.manualTimeInput.text = "bad time"
+        popup.set_manual_time()
+        assert len(popups) == 1
+        assert "Time change denied" in popups[0].message
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_datetime_popup_unavailable_does_not_crash(kivy_app):
+    class _UnavailableTimeService:
+        def status(self):
+            raise DeviceError("Time settings are not available on this device")
+
+        def list_timezones(self):
+            raise AssertionError("should not be called when status fails")
+
+    popup = DateTimePopup(timeService=_UnavailableTimeService())
+    popup.open()
+    await wait_for(lambda: "not available" in popup.ids.statusLabel.text)
+    try:
+        assert popup.ids.ntpButton.disabled is True
+        assert popup.ids.timezoneSpinner.disabled is True
+        assert popup.ids.manualTimeButton.disabled is True
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+def test_extract_datetime_parses_timedatectl_output():
+    assert _extract_datetime("Thu 2026-12-17 12:58:59 CET") == "2026-12-17 12:58:59"
+    assert _extract_datetime("") == ""
+    assert _extract_datetime("no timestamp") == ""
+
+
+def test_system_info_popup_lists_items(kivy_app):
+    popup = SystemInfoPopup(systemInfoService=_FakeInfoService())
+    try:
+        assert len(popup.ids.infoList.children) == 4
+        texts = {child.text for child in popup.ids.infoList.children}
+        assert "App version" in texts
+        assert "1.0.0" in texts
+        assert "Test Pi" in texts
+    finally:
+        popup.dismiss(animation=False, force=True)
+
+
+@pytest.mark.asyncio
+async def test_power_controller_confirms_and_reboots(kivy_app):
+    service = _FakePowerService()
+    progress = []
+    popups = []
+    before = []
+    controller = PowerController(
+        powerService=service,
+        popupFactory=lambda *args, **kwargs: popups.append(_FakePopup(*args, **kwargs))
+        or popups[-1],
+        progressFactory=lambda **kwargs: progress.append(_FakeProgress(**kwargs))
+        or progress[-1],
+        beforePoweroff=lambda: before.append(True),
+    )
+    confirmation = None
+    controller.reboot()
+    await wait_for(
+        lambda: any(
+            isinstance(child, RemoveConfirmationPopup) for child in Window.children
+        )
+    )
+    try:
+        confirmation = next(
+            child
+            for child in Window.children
+            if isinstance(child, RemoveConfirmationPopup)
+        )
+        assert confirmation.ids.remove_button.text == "Reboot"
+        confirmation.remove_button_pressed()
+        await wait_for(lambda: service.calls == ["reboot"])
+        assert before == [True]
+        assert progress and progress[0].message.startswith("Rebooting device")
+        await wait_for(lambda: confirmation not in Window.children)
+    finally:
+        if confirmation is not None and confirmation in Window.children:
+            confirmation.dismiss(animation=False, force=True)
+        if controller._progress is not None:
+            controller._progress.dismissed = True
+
+
+@pytest.mark.asyncio
+async def test_power_controller_reports_failure(kivy_app):
+    service = _FakePowerService(error=DeviceError("permission denied"))
+    popups = []
+    progress = []
+    controller = PowerController(
+        powerService=service,
+        popupFactory=lambda *args, **kwargs: popups.append(_FakePopup(*args, **kwargs))
+        or popups[-1],
+        progressFactory=lambda **kwargs: progress.append(_FakeProgress(**kwargs))
+        or progress[-1],
+    )
+    controller._do_shutdown()
+    await wait_for(lambda: len(popups) == 1)
+    assert popups[0].message == "permission denied"
+    assert progress[0].dismissed
+
+
+@pytest.mark.asyncio
+async def test_power_controller_restart_schedules_callback(kivy_app):
+    restarted = []
+    progress = []
+    controller = PowerController(
+        restartCallback=lambda: restarted.append(True),
+        progressFactory=lambda **kwargs: progress.append(_FakeProgress(**kwargs))
+        or progress[-1],
+        delay_seconds=0,
+    )
+    controller._do_restart_application()
+    await wait_for(lambda: restarted == [True])
+    assert progress and progress[0].message.startswith("Restarting application")
