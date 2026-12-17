@@ -627,7 +627,18 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         self._hideProgress()
         USBManager.unmount_drive(target_drive)
         self._setBackupRestoreBusy(False)
-        ErrorMessagePopup("Restore complete. The application will restart now.").open()
+        popup = ErrorMessagePopup(
+            "Restore complete.\n\n"
+            "The store data has been restored.\n"
+            "Tap Restart to reload the application.",
+            button_text="Restart",
+            on_close=self._restartForRestore,
+        )
+        popup.auto_dismiss = False
+        popup.open()
+
+    def _restartForRestore(self):
+        self._showProgress("Restarting application...\nPlease wait.")
         Clock.schedule_once(lambda _dt: restart_app(), 1.0)
 
     def _stageRestoreWorker(self, target_drive: str, backup: BackupInfo):
