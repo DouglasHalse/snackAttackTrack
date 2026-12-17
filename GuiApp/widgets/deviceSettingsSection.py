@@ -13,7 +13,14 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.modalview import ModalView
 from kivy.uix.slider import Slider
 from kivy.uix.widget import Widget
+from widgets.popups.devicePopups import (
+    DateTimePopup,
+    PowerController,
+    SystemInfoPopup,
+    WifiPopup,
+)
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
+from widgets.popups.progressPopup import ProgressPopup
 
 
 class BrightnessSlider(Slider):
@@ -221,10 +228,54 @@ def select_orientation(
     return saved
 
 
-def create_device_settings_section(
+def create_power_settings_section(  # pylint: disable=too-many-locals
+    settings_manager,
+    powerService=None,
+    restartCallback: Callable = restart_app,
+    popupFactory: Callable = ErrorMessagePopup,
+    progressFactory: Callable = ProgressPopup,
+    beforePoweroff: Optional[Callable[[], None]] = None,
+):
+    """Build the Power section with restart, reboot and shutdown rows."""
+    from widgets.editSystemSettingsScreen import (  # pylint: disable=import-outside-toplevel
+        ButtonOptionRow,
+        SettingsSection,
+    )
+
+    controller = PowerController(
+        powerService=powerService,
+        restartCallback=restartCallback,
+        popupFactory=popupFactory,
+        progressFactory=progressFactory,
+        beforePoweroff=beforePoweroff,
+    )
+    section = SettingsSection(sectionName="Power")
+    rows = {}
+    for key, label, button_text, action in (
+        ("restart", "Restart application", "Restart", controller.restart_application),
+        ("reboot", "Reboot device", "Reboot", controller.reboot),
+        ("shutdown", "Shut down device", "Shut down", controller.shutdown),
+    ):
+        row = ButtonOptionRow(
+            optionName=label,
+            buttonText=button_text,
+            settingManager=settings_manager,
+        )
+        row.bind(on_option_button_released=lambda _row, callback=action: callback())
+        rows[key] = row
+        section.ids["sectionContent"].add_widget(row)
+    section.powerRows = rows
+    section.powerController = controller
+    return section
+
+
+def create_device_settings_section(  # pylint: disable=too-many-locals
     settings_manager,
     deviceSettings: Optional[DeviceSettings] = None,
     displayService: Optional[DisplayService] = None,
+    networkService=None,
+    timeService=None,
+    systemInfoService=None,
     popupFactory: Callable = ErrorMessagePopup,
     restartCallback: Callable = restart_app,
 ):
@@ -238,13 +289,6 @@ def create_device_settings_section(
     settings = deviceSettings or DeviceSettings()
     display = displayService or DisplayService()
     section = SettingsSection(sectionName="Device")
-
-    brightnessRow = BrightnessRow(
-        deviceSettings=settings,
-        displayService=display,
-        popupFactory=popupFactory,
-    )
-    section.ids["sectionContent"].add_widget(brightnessRow)
 
     orientationRow = ButtonOptionRow(
         optionName="Screen orientation",
@@ -275,8 +319,55 @@ def create_device_settings_section(
 
     orientationRow.bind(on_option_button_released=_open_picker)
     section.ids["sectionContent"].add_widget(orientationRow)
+
+    brightnessRow = BrightnessRow(
+        deviceSettings=settings,
+        displayService=display,
+        popupFactory=popupFactory,
+    )
+    section.ids["sectionContent"].add_widget(brightnessRow)
+
+    wifiRow = ButtonOptionRow(
+        optionName="Wi-Fi",
+        buttonText="Configure",
+        settingManager=settings_manager,
+    )
+    wifiRow.bind(
+        on_option_button_released=lambda _row: WifiPopup(
+            networkService=networkService, popupFactory=popupFactory
+        ).open()
+    )
+    section.ids["sectionContent"].add_widget(wifiRow)
+
+    dateTimeRow = ButtonOptionRow(
+        optionName="Date & time",
+        buttonText="Change",
+        settingManager=settings_manager,
+    )
+    dateTimeRow.bind(
+        on_option_button_released=lambda _row: DateTimePopup(
+            timeService=timeService, popupFactory=popupFactory
+        ).open()
+    )
+    section.ids["sectionContent"].add_widget(dateTimeRow)
+
+    systemInfoRow = ButtonOptionRow(
+        optionName="System info",
+        buttonText="View",
+        settingManager=settings_manager,
+    )
+    systemInfoRow.bind(
+        on_option_button_released=lambda _row: SystemInfoPopup(
+            systemInfoService=systemInfoService
+        ).open()
+    )
+    section.ids["sectionContent"].add_widget(systemInfoRow)
+
     section.deviceRows = {
-        "brightness": brightnessRow,
         "orientation": orientationRow,
+        "brightness": brightnessRow,
+        "wifi": wifiRow,
+        "date_time": dateTimeRow,
+        "system_info": systemInfoRow,
     }
     return section
