@@ -184,7 +184,7 @@ if [ "$MODE" = "docker" ]; then
         command -v docker >/dev/null 2>&1 || die "docker command not found"
         docker info >/dev/null 2>&1 || die "Docker daemon is not running"
     fi
-    STAGE_LIST_PATH="/work/stage-snackattack"
+    STAGE_LIST_PATH="/pi-work/stage-snackattack"
     BUILD_WORK_DIR="/pi-work/work/${NAME}"
     BUILD_DEPLOY_DIR="/pi-work/deploy"
 else
@@ -244,13 +244,17 @@ if [ "$MODE" = "docker" ]; then
     HOST_WORK_DIR="$(host_path "$WORK_DIR")"
     VOLUME_NAME="snackattack-pi-work-$$"
     docker volume create "$VOLUME_NAME" >/dev/null
+    docker run --rm \
+        --volume "${HOST_WORK_DIR}:/host-work:ro" \
+        --volume "${VOLUME_NAME}:/pi-work" \
+        "$PIGEN_IMAGE" \
+        bash -c 'rm -rf /pi-work/stage-snackattack /pi-work/config /pi-work/work /pi-work/deploy && cp -a /host-work/stage-snackattack /pi-work/stage-snackattack && cp /host-work/config /pi-work/config'
     BUILD_OK=0
     if docker run --rm --privileged \
         --name "snackattack-pi-gen-build-$$" \
-        --volume "${HOST_WORK_DIR}:/work" \
         --volume "${VOLUME_NAME}:/pi-work" \
         "$PIGEN_IMAGE" \
-        bash -e -o pipefail -c '(mount binfmt_misc -t binfmt_misc /proc/sys/fs/binfmt_misc || true) && dpkg-reconfigure qemu-user-static && touch /pi-gen/stage2/SKIP_IMAGES && cd /pi-gen && ./build.sh -c /work/config'; then
+        bash -e -o pipefail -c '(mount binfmt_misc -t binfmt_misc /proc/sys/fs/binfmt_misc || true) && dpkg-reconfigure qemu-user-static && touch /pi-gen/stage2/SKIP_IMAGES && cd /pi-gen && ./build.sh -c /pi-work/config'; then
         BUILD_OK=1
     fi
     if [ "$BUILD_OK" -eq 1 ]; then

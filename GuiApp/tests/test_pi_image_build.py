@@ -319,7 +319,7 @@ def test_dry_run_stages_current_checkout_and_config(tmp_path):
         'IMG_NAME="test-image"',
         'IMG_FILENAME="test-image"',
         'ARCHIVE_FILENAME="test-image"',
-        'STAGE_LIST="stage0 stage1 stage2 /work/stage-snackattack"',
+        'STAGE_LIST="stage0 stage1 stage2 /pi-work/stage-snackattack"',
         'WORK_DIR="/pi-work/work/test-image"',
         'DEPLOY_DIR="/pi-work/deploy"',
         'TARGET_HOSTNAME="snackattack"',
