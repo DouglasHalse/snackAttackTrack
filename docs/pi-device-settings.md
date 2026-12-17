@@ -46,10 +46,11 @@ server) while implementing the device settings section.
   `nmcli device wifi list --rescan no`).
 - Write commands are denied without polkit rules: `nmcli connection add ...`
   returns `Insufficient privileges` as `pi` over SSH. `setup_pi.sh` installs
-  `/etc/polkit-1/rules.d/50-snackattack-network.rules` for the kiosk actions
-  (`network-control`, `wifi.scan`, `enable-disable-wifi`,
-  `enable-disable-network`, `settings.modify.system`, `settings.modify.own`,
-  `settings.modify.hostname`).
+  `/etc/polkit-1/rules.d/40-snackattack-network.rules` allowing `pi` all
+  `org.freedesktop.NetworkManager.*` actions. The file must sort **before**
+  `/usr/share/polkit-1/rules.d/49-polkit-pkla-compat.rules`; naming it `50-…`
+  left `settings.modify.system` denied, while `40-…` makes `nmcli connection
+  add/delete` succeed.
 - `nmcli device wifi connect` supports `password` or `--ask`; it does **not**
   support `passwd-file` (verified via `nmcli` 1.42 man page: `passwd-file` is
   only for `nmcli connection up`). For secured networks the app runs
