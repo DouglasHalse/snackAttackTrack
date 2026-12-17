@@ -10,6 +10,17 @@ sudo apt -y install python3-setuptools git-core python3-dev libsdl2-dev libsdl2-
    libmtdev-dev \
    xclip xsel libjpeg-dev python3-venv udisks2
 
+# Let the pi user mount and unmount USB drives via udisksctl without an
+# interactive desktop session (the app runs from cron on boot).
+sudo tee /etc/polkit-1/rules.d/50-snackattack-usb.rules > /dev/null <<'EOF'
+polkit.addRule(function(action, subject) {
+    if (subject.user === "pi" &&
+        action.id.lastIndexOf("org.freedesktop.udisks2.filesystem-", 0) === 0) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+
 # Check if venv already exists
 if [ -d "./venv" ]
 then
