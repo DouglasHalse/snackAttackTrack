@@ -5,6 +5,7 @@ rm -rf "${DEST}"
 mkdir -p "${DEST}"
 cp -a ./app/. "${DEST}/"
 chmod +x "${DEST}/run.sh"
+chmod -R a+rX,go-w "${DEST}"
 chown -R 1000:1000 "${DEST}"
 
 if [ -f ./source-meta.txt ]; then
