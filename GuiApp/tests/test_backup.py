@@ -188,6 +188,39 @@ def test_create_backup_reports_disk_full(store, monkeypatch):
         )
 
 
+def test_create_backup_reports_io_error(store, monkeypatch):
+    def failing_zipfile(*_args, **_kwargs):
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(backup.zipfile, "ZipFile", failing_zipfile)
+
+    with pytest.raises(BackupError, match="I/O error"):
+        create_backup(
+            store["drive"],
+            store["database"],
+            store["settings"],
+            store["log_dir"],
+        )
+
+
+def test_create_backup_flushes_archive_before_returning(store, monkeypatch):
+    synced = []
+    real_fsync = backup.os.fsync
+
+    def recording_fsync(fd):
+        synced.append(fd)
+        return real_fsync(fd)
+
+    monkeypatch.setattr(backup.os, "fsync", recording_fsync)
+
+    info = create_backup(
+        store["drive"], store["database"], store["settings"], store["log_dir"]
+    )
+
+    assert os.path.isfile(info.archive_path)
+    assert synced
+
+
 def test_list_backups_sorts_newest_first_and_ignores_invalid_files(store):
     first = create_backup(
         store["drive"],

@@ -73,7 +73,17 @@ def _wrap_os_error(error: OSError, action: str) -> BackupError:
         return BackupError("The USB drive is not writable")
     if getattr(error, "errno", None) == 28 or getattr(error, "winerror", None) == 112:
         return BackupError("The USB drive does not have enough space")
+    if getattr(error, "errno", None) == 5:
+        return BackupError("Could not write to the USB drive (I/O error)")
     return BackupError(f"{action}: {error}")
+
+
+def _sync_file(path: str) -> None:
+    fd = os.open(path, os.O_RDWR)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _remove_quietly(path: Optional[str]) -> None:
@@ -232,6 +242,7 @@ def create_backup(
             payload_dir, database_path, settings_path, log_dir, app_version, created_at
         )
         _write_archive(archive_path, payload_dir)
+        _sync_file(archive_path)
     except BackupError:
         _remove_quietly(archive_path)
         raise
