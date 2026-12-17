@@ -104,15 +104,24 @@ class TestDefaultPaths:
     def test_app_defaults_do_not_depend_on_cwd(
         self, main_module, monkeypatch, tmp_path
     ):
+        from kivy.app import App
+        from widgets import customScreenManager as csm_module
+
         monkeypatch.chdir(tmp_path)
+        original_manager_ref = csm_module._screen_manager_ref
+        original_running_app = App._running_app
         settings_manager = mock.MagicMock()
-        with mock.patch.object(
-            main_module, "SettingsManager", return_value=settings_manager
-        ) as settings_cls:
+        try:
             with mock.patch.object(
-                main_module, "DatabaseConnector"
-            ) as database_cls, mock.patch.object(main_module, "Window"):
-                main_module.snackAttackTrackApp(use_inspector=False)
+                main_module, "SettingsManager", return_value=settings_manager
+            ) as settings_cls:
+                with mock.patch.object(
+                    main_module, "DatabaseConnector"
+                ) as database_cls, mock.patch.object(main_module, "Window"):
+                    main_module.snackAttackTrackApp(use_inspector=False)
+        finally:
+            App._running_app = original_running_app
+            csm_module._screen_manager_ref = original_manager_ref
 
         settings_cls.assert_called_once_with(main_module.DEFAULT_SETTINGS_PATH)
         database_cls.assert_called_once_with(
