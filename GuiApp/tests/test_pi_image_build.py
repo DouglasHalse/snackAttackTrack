@@ -36,6 +36,10 @@ def test_stage_scripts_are_executable_and_syntax_valid():
         "prerun.sh",
         "01-app/00-run.sh",
         "01-app/00-run-chroot.sh",
+        "02-system/00-run.sh",
+        "02-system/00-run-chroot.sh",
+        "03-device-rules/00-run.sh",
+        "04-cleanup/00-run-chroot.sh",
     ]
     for relative in expected:
         path = STAGE_DIR / relative
@@ -133,3 +137,132 @@ def test_app_stage_copies_payload_and_metadata(tmp_path):
     assert (rootfs / "etc" / "snackattack-image").read_text(
         encoding="utf-8"
     ) == "image_name=test\n"
+
+
+def test_system_stage_boot_config_is_idempotent(tmp_path):
+    rootfs = tmp_path / "rootfs"
+    firmware = rootfs / "boot" / "firmware"
+    firmware.mkdir(parents=True)
+    config = firmware / "config.txt"
+    config.write_text(
+        "# base config\ndtparam=spi=off\ngpu_mem=64\n\n[pi4]\narm_64bit=0\n",
+        encoding="utf-8",
+    )
+    cmdline = firmware / "cmdline.txt"
+    cmdline.write_text("console=tty1 root=PARTUUID=test rootwait\n", encoding="utf-8")
+    env = os.environ.copy()
+    env["ROOTFS_DIR"] = str(rootfs)
+    run_sh = STAGE_DIR / "02-system" / "00-run.sh"
+
+    for _ in range(2):
+        result = _run_bash(run_sh, cwd=run_sh.parent, env=env)
+        assert result.returncode == 0, result.stderr
+
+    text = config.read_text(encoding="utf-8")
+    expected_lines = [
+        "dtparam=spi=on",
+        "display_auto_detect=1",
+        "dtoverlay=vc4-kms-v3d",
+        "max_framebuffers=2",
+        "lcd_rotate=2",
+        "disable_fw_kms_setup=1",
+        "arm_64bit=1",
+        "disable_overscan=1",
+        "arm_boost=1",
+        "gpu_mem=256",
+    ]
+    for line in expected_lines:
+        assert text.count(line) == 1, f"{line!r} count wrong in:\n{text}"
+    assert "dtparam=spi=off" not in text
+    assert "gpu_mem=64" not in text
+    assert "arm_64bit=0" not in text
+    assert "[pi4]\n" in text
+    cmd = cmdline.read_text(encoding="utf-8").strip()
+    assert cmd.count("fbcon=rotate:2") == 1
+    assert cmd.count("cfg80211.ieee80211_regdom=SE") == 1
+
+
+def test_kiosk_cron_and_groups_are_configured():
+    text = (STAGE_DIR / "02-system" / "00-run-chroot.sh").read_text(encoding="utf-8")
+    assert "@reboot /home/pi/snackAttackTrack/run.sh" in text
+    assert "/var/spool/cron/crontabs/pi" in text
+    assert "systemctl enable cron.service" in text
+    assert "systemctl enable udisks2.service" in text
+    assert "systemctl enable NetworkManager.service" in text
+    for group in (
+        "spi",
+        "i2c",
+        "gpio",
+        "video",
+        "input",
+        "render",
+        "plugdev",
+        "netdev",
+    ):
+        assert group in text
+
+
+def test_device_rules_overlay_contents():
+    overlay = STAGE_DIR / "03-device-rules" / "overlay"
+    network = (overlay / "etc/polkit-1/rules.d/40-snackattack-network.rules").read_text(
+        encoding="utf-8"
+    )
+    assert "org.freedesktop.NetworkManager." in network
+    system = (overlay / "etc/polkit-1/rules.d/50-snackattack-system.rules").read_text(
+        encoding="utf-8"
+    )
+    assert "org.freedesktop.timedate1.set-time" in system
+    assert "org.freedesktop.login1.reboot" in system
+    usb = (overlay / "etc/polkit-1/rules.d/50-snackattack-usb.rules").read_text(
+        encoding="utf-8"
+    )
+    assert "org.freedesktop.udisks2.filesystem-" in usb
+    backlight = (overlay / "etc/udev/rules.d/99-snackattack-backlight.rules").read_text(
+        encoding="utf-8"
+    )
+    assert 'SUBSYSTEM=="backlight"' in backlight
+    assert 'SUBSYSTEM=="pwm"' in backlight
+    usb_rule = (overlay / "etc/udev/rules.d/99-snackattack-usb.rules").read_text(
+        encoding="utf-8"
+    )
+    assert 'KERNEL=="sd[a-z][0-9]"' in usb_rule
+    assert "/usr/local/bin/snackattack-mount.sh $kernel" in usb_rule
+    mount_script = (overlay / "usr/local/bin/snackattack-mount.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "/media/snackattack_usb" in mount_script
+    assert "for FS in auto vfat exfat ntfs" in mount_script
+
+
+def test_device_rules_stage_copies_overlay(tmp_path):
+    stage = tmp_path / "stage"
+    shutil.copytree(STAGE_DIR, stage)
+    rootfs = tmp_path / "rootfs"
+    (rootfs / "etc").mkdir(parents=True)
+    env = os.environ.copy()
+    env["ROOTFS_DIR"] = str(rootfs)
+
+    result = _run_bash("./00-run.sh", cwd=stage / "03-device-rules", env=env)
+
+    assert result.returncode == 0, result.stderr
+    assert _is_executable(rootfs / "usr/local/bin/snackattack-mount.sh")
+    assert (rootfs / "etc/udev/rules.d/99-snackattack-usb.rules").is_file()
+    assert (rootfs / "etc/polkit-1/rules.d/50-snackattack-usb.rules").is_file()
+    assert (rootfs / "media/snackattack_usb").is_dir()
+
+
+def test_cleanup_stage_purges_build_tools_and_caches():
+    text = (STAGE_DIR / "04-cleanup" / "00-run-chroot.sh").read_text(encoding="utf-8")
+    for token in (
+        "apt-get purge",
+        "build-essential",
+        "python3-dev",
+        "libsdl2-dev",
+        "apt-get autoremove",
+        "apt-get clean",
+        "/var/lib/apt/lists",
+        "/usr/share/doc",
+        "pip uninstall -y kivy_examples",
+        "__pycache__",
+    ):
+        assert token in text

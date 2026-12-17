@@ -1,0 +1,6 @@
+polkit.addRule(function(action, subject) {
+    if (subject.user === "pi" &&
+        action.id.lastIndexOf("org.freedesktop.NetworkManager.", 0) === 0) {
+        return polkit.Result.YES;
+    }
+});

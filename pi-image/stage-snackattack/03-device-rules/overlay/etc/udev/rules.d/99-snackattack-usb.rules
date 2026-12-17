@@ -1,0 +1,1 @@
+ACTION=="add", KERNEL=="sd[a-z][0-9]", SUBSYSTEM=="block", RUN+="/usr/local/bin/snackattack-mount.sh $kernel"
