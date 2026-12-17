@@ -1,4 +1,5 @@
 import logging
+import os
 import threading
 
 import logger as app_logger
@@ -11,6 +12,7 @@ from backup import (
     create_backup,
     list_backups,
     stage_restore,
+    validate_backup,
 )
 from kivy.animation import Animation
 from kivy.clock import Clock, mainthread
@@ -500,6 +502,28 @@ class EditSystemSettingsScreen(GridLayoutScreen):
             f"{removable}"
         ).open()
 
+    def _verifyBackupOnStick(self, archive_path: str):
+        """Unmount and remount the stick, then check the archive is really there."""
+        expected_name = os.path.basename(archive_path)
+        verify_mounts = USBManager.detect_drives()
+        archived = next(
+            (
+                backup
+                for backup in list_backups(verify_mounts[0])
+                if os.path.basename(backup.archive_path) == expected_name
+            ),
+            None,
+        )
+        if archived is None:
+            raise BackupError("The backup was not found on the USB stick after saving.")
+        try:
+            validate_backup(archived.archive_path)
+        except BackupError as error:
+            raise BackupError(
+                "The backup could not be verified on the USB stick."
+            ) from error
+        return verify_mounts[0]
+
     def _runBackupWorker(self):
         try:
             target_drive = USBManager.detect_drives()[0]
@@ -509,7 +533,10 @@ class EditSystemSettingsScreen(GridLayoutScreen):
                 settings_path=self.manager.settingsManager.file_path,
                 log_dir=app_logger.LOG_DIR,
             )
-            unmounted = USBManager.unmount_drive(target_drive)
+            if not USBManager.unmount_drive(target_drive):
+                raise BackupError("Could not finish writing to the USB stick.")
+            verify_drive = self._verifyBackupOnStick(info.archive_path)
+            unmounted = USBManager.unmount_drive(verify_drive)
         except (USBError, BackupError, OSError) as error:
             self._onBackupRestoreFailed(str(error))
             return
