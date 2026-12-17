@@ -1,6 +1,6 @@
 """Tests for the System Settings backup and restore UI flows."""
 
-# pylint: disable=redefined-outer-name,protected-access
+# pylint: disable=redefined-outer-name,protected-access,too-many-locals
 
 import shutil
 import sqlite3
@@ -507,6 +507,13 @@ async def test_restore_backup_replaces_data_and_restarts(
 
     complete = await wait_popup(ErrorMessagePopup, "restore popup did not open")
     assert "Restore complete" in complete.ids.errorMessagePopupLabel.text
+    assert "Restart" in complete.ids.errorMessagePopupLabel.text
+    assert complete.ids.closeButton.text == "Restart"
+    assert complete.auto_dismiss is False
+    assert not restarts
+    complete.close_button_pressed()
+    progress = await wait_popup(ProgressPopup, "restart progress did not open")
+    assert "Restarting application" in progress.ids.progressLabel.text
     await wait_for(
         lambda: restarts == [True], timeout=3.0, message="app did not restart"
     )

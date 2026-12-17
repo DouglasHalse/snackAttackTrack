@@ -33,8 +33,9 @@
             height: self.minimum_height
             orientation: 'rl-tb'
             OrangeButton:
+                id: closeButton
                 text: "Close"
                 width: self.parent.width / 2
                 height: self.width / 3
                 text_size: self.height / 2
-                on_release: root.dismiss()
+                on_release: root.close_button_pressed()
