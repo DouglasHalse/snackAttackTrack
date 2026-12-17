@@ -1,12 +1,25 @@
 import logging
+import threading
 
+import logger as app_logger
+from app_restart import restart_app
 from app_types import LogLevel
+from backup import (
+    BackupError,
+    BackupInfo,
+    apply_restore,
+    create_backup,
+    list_backups,
+    stage_restore,
+)
 from kivy.animation import Animation
-from kivy.clock import Clock
+from kivy.clock import Clock, mainthread
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.spinner import SpinnerOption
 from logger import get_logger
+from usb_manager import USBError, USBManager
 from widgets.GridLayoutScreen import GridLayoutScreen
+from widgets.popups.backupSelectionPopup import BackupSelectionPopup
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
 from widgets.settingsManager import (
@@ -218,6 +231,9 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         self._payment_detail_row = None
         self._return_screen = "adminScreen"
         self._scroll_to_payment_on_enter = False
+        self._backupRow = None
+        self._restoreRow = None
+        self._backupRestoreBusy = False
         Clock.schedule_once(lambda dt: self.init_settings())
         self.ids.header.bind(on_back_button_pressed=self.on_back_button_pressed)
 
@@ -412,6 +428,23 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         )
         debugSection.ids["sectionContent"].add_widget(debugAutoLogoutTimer)
 
+        # Backup & restore settings
+        backupSection = SettingsSection(sectionName="Backup & restore")
+        self._backupRow = ButtonOptionRow(
+            optionName="Back up data",
+            buttonText="Back up",
+            settingManager=self.manager.settingsManager,
+        )
+        self._backupRow.bind(on_option_button_released=lambda x: self.backupData())
+        self._restoreRow = ButtonOptionRow(
+            optionName="Restore data",
+            buttonText="Restore",
+            settingManager=self.manager.settingsManager,
+        )
+        self._restoreRow.bind(on_option_button_released=lambda x: self.restoreData())
+        backupSection.ids["sectionContent"].add_widget(self._backupRow)
+        backupSection.ids["sectionContent"].add_widget(self._restoreRow)
+
         # Add sections to the layout
         self.ids["settingsLayout"].add_widget(navigationSection)
         self.ids["settingsLayout"].add_widget(financialSection)
@@ -420,8 +453,135 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         self.ids["settingsLayout"].add_widget(historySection)
         self.ids["settingsLayout"].add_widget(loggingSection)
         self.ids["settingsLayout"].add_widget(debugSection)
+        self.ids["settingsLayout"].add_widget(backupSection)
 
     # pylint: enable=too-many-locals
+
+    def _setBackupRestoreBusy(self, busy: bool):
+        self._backupRestoreBusy = busy
+        self._backupRow.ids.button.disabled = busy
+        self._restoreRow.ids.button.disabled = busy
+
+    @mainthread
+    def _onBackupRestoreFailed(self, message: str):
+        self._setBackupRestoreBusy(False)
+        ErrorMessagePopup(message).open()
+
+    @mainthread
+    def _onBackupFinished(self, info: BackupInfo, unmounted: bool):
+        self._setBackupRestoreBusy(False)
+        removable = (
+            "The USB stick was unmounted. You can remove it now."
+            if unmounted
+            else "Close this message, then remove the USB stick."
+        )
+        ErrorMessagePopup(
+            "Backup saved to:\n"
+            f"{info.archive_path}\n\n"
+            f"{info.counts.get('Patrons', 0)} users, "
+            f"{info.counts.get('Snacks', 0)} snacks, "
+            f"{info.counts.get('Transactions', 0)} transactions\n\n"
+            f"{removable}"
+        ).open()
+
+    def _runBackupWorker(self):
+        try:
+            target_drive = USBManager.detect_drives()[0]
+            info = create_backup(
+                destination_drive=target_drive,
+                database_path=self.manager.database.database_path,
+                settings_path=self.manager.settingsManager.file_path,
+                log_dir=app_logger.LOG_DIR,
+            )
+            unmounted = USBManager.unmount_drive(target_drive)
+        except (USBError, BackupError, OSError) as error:
+            self._onBackupRestoreFailed(str(error))
+            return
+        self._onBackupFinished(info, unmounted)
+
+    def backupData(self, *_args):
+        """Export store data to the inserted USB stick."""
+        if self._backupRestoreBusy:
+            return
+        self._setBackupRestoreBusy(True)
+        threading.Thread(target=self._runBackupWorker, daemon=True).start()
+
+    @mainthread
+    def _onBackupsListed(self, target_drive: str, backups):
+        self._setBackupRestoreBusy(False)
+        popup = BackupSelectionPopup(backups=backups)
+        popup.bind(
+            on_selected=lambda _popup, backup: self._confirmRestore(
+                target_drive, backup
+            )
+        )
+        popup.open()
+
+    def _runListBackupsWorker(self):
+        try:
+            target_drive = USBManager.detect_drives()[0]
+            backups = list_backups(target_drive)
+            if not backups:
+                raise BackupError("No backups were found on the USB stick.")
+        except (USBError, BackupError, OSError) as error:
+            self._onBackupRestoreFailed(str(error))
+            return
+        self._onBackupsListed(target_drive, backups)
+
+    def restoreData(self, *_args):
+        """Pick a backup from the USB stick and restore it."""
+        if self._backupRestoreBusy:
+            return
+        self._setBackupRestoreBusy(True)
+        threading.Thread(target=self._runListBackupsWorker, daemon=True).start()
+
+    def _confirmRestore(self, target_drive: str, backup: BackupInfo):
+        popup = RemoveConfirmationPopup(
+            question_text=(
+                f"Restore the backup from {backup.display_time}?\n"
+                "All current store data will be replaced."
+            ),
+            custom_remove_button_text="Restore",
+        )
+        popup.bind(on_removed=lambda *_args: self._startRestore(target_drive, backup))
+        popup.open()
+
+    @mainthread
+    def _applyStagedRestore(self, target_drive: str, staged):
+        try:
+            apply_restore(
+                staged,
+                database_path=self.manager.database.database_path,
+                settings_path=self.manager.settingsManager.file_path,
+                close_database=self.manager.database.close,
+            )
+        except (BackupError, OSError) as error:
+            self._onBackupRestoreFailed(str(error))
+            return
+        USBManager.unmount_drive(target_drive)
+        self._setBackupRestoreBusy(False)
+        ErrorMessagePopup("Restore complete. The application will restart now.").open()
+        Clock.schedule_once(lambda _dt: restart_app(), 1.0)
+
+    def _stageRestoreWorker(self, target_drive: str, backup: BackupInfo):
+        try:
+            staged = stage_restore(
+                archive_path=backup.archive_path,
+                database_path=self.manager.database.database_path,
+                settings_path=self.manager.settingsManager.file_path,
+            )
+        except (BackupError, OSError) as error:
+            self._onBackupRestoreFailed(str(error))
+            return
+        self._applyStagedRestore(target_drive, staged)
+
+    def _startRestore(self, target_drive: str, backup: BackupInfo):
+        self._setBackupRestoreBusy(True)
+        threading.Thread(
+            target=self._stageRestoreWorker,
+            args=(target_drive, backup),
+            daemon=True,
+        ).start()
 
     def clear_history(self):
         def on_removed_callback(*args):

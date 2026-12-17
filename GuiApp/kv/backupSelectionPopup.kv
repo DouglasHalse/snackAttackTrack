@@ -1,0 +1,49 @@
+#:kivy 2.1.0
+
+<BackupEntryButton>:
+    size_hint_y: None
+    height: 48
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["button"]
+    color: 0, 0, 0, 1
+    font_size: 24
+
+<BackupSelectionPopup>:
+    size_hint: (0.9, 0.85)
+    canvas:
+        Color:
+            rgba: app.colors["secondary_background"]
+        SmoothRoundedRectangle:
+            pos: self.pos
+            size: self.size
+    GridLayout:
+        cols: 1
+        padding: 20
+        spacing: 10
+        Label:
+            size_hint_y: None
+            height: 40
+            text: "Select a backup to restore"
+            bold: True
+            font_size: 28
+        ScrollView:
+            do_scroll_x: False
+            GridLayout:
+                id: backupList
+                cols: 1
+                spacing: 8
+                size_hint_y: None
+                height: self.minimum_height
+        GridLayout:
+            rows: 1
+            size_hint_y: None
+            height: self.minimum_height
+            Widget:
+            OrangeButton:
+                text: "Cancel"
+                width: self.parent.width / 3
+                height: self.width / 3
+                text_size: self.height / 2
+                on_release: root.cancel_button_pressed()
+            Widget:

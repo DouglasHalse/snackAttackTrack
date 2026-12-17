@@ -43,7 +43,11 @@ async def open_system_settings_screen(app):
 
 
 def clear_history_row(screen):
-    rows = [widget for widget in screen.walk() if isinstance(widget, ButtonOptionRow)]
+    rows = [
+        widget
+        for widget in screen.walk()
+        if isinstance(widget, ButtonOptionRow) and widget.optionName == "Clear history"
+    ]
     assert len(rows) == 1
     return rows[0]
 
