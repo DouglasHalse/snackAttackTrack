@@ -12,7 +12,9 @@ Provides:
 
 import os
 import platform
+import re
 import shutil
+import subprocess
 from typing import List, Optional, Tuple
 
 from logger import get_logger
@@ -224,8 +226,40 @@ class USBManager:
         return candidates
 
     @staticmethod
+    def _mount_with_udisks(device_path: str) -> Tuple[Optional[str], str]:
+        """Mount a device via udisksctl (works without sudo for a local user)."""
+        udisksctl = shutil.which("udisksctl")
+        if not udisksctl:
+            return None, "udisksctl is not installed"
+        try:
+            result = subprocess.run(
+                [udisksctl, "mount", "-b", device_path, "--no-user-interaction"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return None, str(error)
+        if result.returncode == 0:
+            match = re.search(r"Mounted (.+) at (.+)\.", result.stdout)
+            if match:
+                return match.group(2).strip(), ""
+            mount_point = USBManager._resolve_mount_point(device_path)
+            if mount_point:
+                return mount_point, ""
+            return None, "udisksctl did not report a mount point"
+        detail = (result.stderr or result.stdout or "").strip()
+        return None, detail or f"udisksctl mount failed (exit code {result.returncode})"
+
+    @staticmethod
     def _try_mount_drive(device_path: str) -> Tuple[Optional[str], str]:
-        """Mount a USB drive."""
+        """Mount a USB drive with udisksctl, falling back to sudo mount."""
+        if shutil.which("udisksctl"):
+            mount_point, error = USBManager._mount_with_udisks(device_path)
+            if mount_point:
+                logger.info("Mounted %s at %s", device_path, mount_point)
+            return mount_point, error
         target = "/mnt/snackattack_usb"
         cmd = f"sudo mkdir -p {target} && sudo mount {device_path} {target}"
         logger.info("Running: %s", cmd)
@@ -236,13 +270,64 @@ class USBManager:
         return None, f"mount failed (exit code {rc})"
 
     @staticmethod
+    def _find_device_for_mount(target_drive: str) -> Optional[str]:
+        """Return the block device mounted at target_drive, if any."""
+        target_real = os.path.realpath(target_drive)
+        try:
+            with open("/proc/mounts", "r", encoding="utf-8") as mounts:
+                for line in mounts:
+                    parts = line.split()
+                    if len(parts) < 2:
+                        continue
+                    mount_point = parts[1].replace("\\040", " ")
+                    if (
+                        mount_point == target_drive
+                        or os.path.realpath(mount_point) == target_real
+                    ):
+                        return parts[0]
+        except OSError:
+            return None
+        return None
+
+    @staticmethod
+    def unmount_drive(target_drive: str) -> bool:
+        """Flush and unmount a drive mounted at target_drive (best effort)."""
+        if hasattr(os, "sync"):
+            os.sync()
+        device = USBManager._find_device_for_mount(target_drive)
+        if device is None:
+            logger.warning("Could not find mount entry for %s", target_drive)
+            return False
+        udisksctl = shutil.which("udisksctl")
+        if not udisksctl:
+            logger.warning("udisksctl not available; leaving %s mounted", target_drive)
+            return False
+        try:
+            result = subprocess.run(
+                [udisksctl, "unmount", "-b", device, "--no-user-interaction"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            logger.warning("Failed to unmount %s: %s", device, error)
+            return False
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip()
+            logger.warning("udisksctl unmount %s failed: %s", device, detail)
+            return False
+        logger.info("Unmounted %s from %s", device, target_drive)
+        return True
+
+    @staticmethod
     def _detect_linux_drives() -> List[str]:
         # pylint: disable=too-many-branches
         """Detect connected removable USB drives on Linux.
 
-        USB drives are auto-mounted by a udev rule (installed by
-        setup_pi.sh) to /media/snackattack_usb when inserted.
-        This method finds drives that are already mounted.
+        USB drives are auto-mounted with udisks2 via udisksctl when udisks2
+        is installed. This method finds drives that are already mounted and
+        tries to mount unmounted removable devices.
 
         Returns:
             List of writable mount point paths.
@@ -299,7 +384,7 @@ class USBManager:
             info = f"Devices detected: {unmounted_devices or 'none'}. "
             if unmounted_devices:
                 info += f"Mount failed: {last_mount_error}. "
-                info += "Try 'sudo mount DEVICE /media/snackattack_usb' manually."
+                info += "Remove the USB drive and insert it again."
             else:
                 info += "Insert a USB drive and try again."
             raise NoUSBDeviceError(info)

@@ -11,6 +11,7 @@ import shutil
 from io import StringIO
 
 import pytest
+import usb_manager
 from usb_manager import (
     NoUSBDeviceError,
     USBCopyError,
@@ -594,6 +595,7 @@ class TestTryMountDrive:
     def test_mount_success(self, monkeypatch):
         """Exit code 0 should return the mount target and empty error."""
         calls = []
+        monkeypatch.setattr(usb_manager.shutil, "which", lambda name: None)
         monkeypatch.setattr(os, "system", lambda cmd: calls.append(cmd) or 0)
 
         target, err = USBManager._try_mount_drive("/dev/sda1")
@@ -605,6 +607,7 @@ class TestTryMountDrive:
 
     def test_mount_failure(self, monkeypatch):
         """Non-zero exit code should return None and the exit code message."""
+        monkeypatch.setattr(usb_manager.shutil, "which", lambda name: None)
         monkeypatch.setattr(os, "system", lambda cmd: 32)
 
         target, err = USBManager._try_mount_drive("/dev/sda1")
@@ -673,8 +676,8 @@ class TestDetectLinuxDrives:
         message = str(exc.value)
         assert "Insert a USB drive and try again." in message
 
-    def test_mount_failure_message_has_error_and_sudo_hint(self, monkeypatch):
-        """Mount failure should report the error and suggest a manual sudo mount."""
+    def test_mount_failure_message_has_error_and_retry_hint(self, monkeypatch):
+        """Mount failure should report the error and suggest reinserting the drive."""
         monkeypatch.setattr(
             USBManager, "_get_removable_block_devices", lambda: [("/dev/sda1", None)]
         )
@@ -690,7 +693,7 @@ class TestDetectLinuxDrives:
         message = str(exc.value)
         assert "Devices detected: ['/dev/sda1']." in message
         assert "Mount failed: mount failed (exit code 32)." in message
-        assert "sudo mount DEVICE /media/snackattack_usb" in message
+        assert "Remove the USB drive and insert it again." in message
 
     def test_mount_failure_without_message_uses_unknown_error(self, monkeypatch):
         """An empty mount error string should be reported as unknown error."""
