@@ -22,18 +22,11 @@ polkit.addRule(function(action, subject) {
 EOF
 
 # Let the kiosk manage Wi-Fi connections (NetworkManager) from the app.
-sudo tee /etc/polkit-1/rules.d/50-snackattack-network.rules > /dev/null <<'EOF'
+# Must sort before /usr/share/polkit-1/rules.d (pkla-compat runs at 49).
+sudo tee /etc/polkit-1/rules.d/40-snackattack-network.rules > /dev/null <<'EOF'
 polkit.addRule(function(action, subject) {
-    if (subject.user !== "pi") {
-        return;
-    }
-    if (action.id === "org.freedesktop.NetworkManager.network-control" ||
-        action.id === "org.freedesktop.NetworkManager.wifi.scan" ||
-        action.id === "org.freedesktop.NetworkManager.enable-disable-wifi" ||
-        action.id === "org.freedesktop.NetworkManager.enable-disable-network" ||
-        action.id === "org.freedesktop.NetworkManager.settings.modify.system" ||
-        action.id === "org.freedesktop.NetworkManager.settings.modify.own" ||
-        action.id === "org.freedesktop.NetworkManager.settings.modify.hostname") {
+    if (subject.user === "pi" &&
+        action.id.lastIndexOf("org.freedesktop.NetworkManager.", 0) === 0) {
         return polkit.Result.YES;
     }
 });
