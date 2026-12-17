@@ -230,6 +230,58 @@ async def test_restore_without_backups_shows_error(
 
 
 @pytest.mark.asyncio
+async def test_restore_selection_lists_backups_newest_first_with_counts(
+    app_with_nothing, tmp_path, monkeypatch
+):
+    app = app_with_nothing
+    screen = settings_screen(app)
+    drive = tmp_path / "usb"
+    drive.mkdir()
+    logs = make_log_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(USBManager, "detect_drives", lambda: [str(drive)])
+    older = create_backup(
+        destination_drive=str(drive),
+        database_path=app.screenManager.database.database_path,
+        settings_path=app.settingsManager.file_path,
+        log_dir=str(logs),
+        now=datetime(2026, 12, 17, 9, 0, 0),
+    )
+    app.screenManager.database.addPatron(
+        first_name="Ada", last_name="Lovelace", employee_id="123123123"
+    )
+    newer = create_backup(
+        destination_drive=str(drive),
+        database_path=app.screenManager.database.database_path,
+        settings_path=app.settingsManager.file_path,
+        log_dir=str(logs),
+        now=datetime(2026, 12, 17, 11, 0, 0),
+    )
+    await wait_for(lambda: screen._restoreRow is not None)
+
+    screen._restoreRow.ids.button.dispatch("on_release")
+
+    selection = await wait_popup(
+        BackupSelectionPopup, "backup selection popup did not open"
+    )
+    assert selection.backups == [newer, older]
+    texts = [button.text for button in selection.ids.backupList.children]
+    assert len(texts) == 2
+    assert any(
+        "11:00" in text and "1 user, 0 snacks, 0 transactions" in text for text in texts
+    )
+    assert any(
+        "09:00" in text and "0 users, 0 snacks, 0 transactions" in text
+        for text in texts
+    )
+    assert all("v1.0.0" in text for text in texts)
+    selection.cancel_button_pressed()
+    await wait_for(
+        lambda: find_popup(BackupSelectionPopup) is None,
+        message="selection popup did not close",
+    )
+
+
+@pytest.mark.asyncio
 async def test_restore_backup_replaces_data_and_restarts(
     app_with_nothing, tmp_path, monkeypatch
 ):
@@ -266,6 +318,8 @@ async def test_restore_backup_replaces_data_and_restarts(
     buttons = selection.ids.backupList.children
     assert len(buttons) == 1
     assert "2026-12-17" in buttons[0].text
+    assert "v1.0.0" in buttons[0].text
+    assert "0 users, 0 snacks, 0 transactions" in buttons[0].text
     buttons[0].dispatch("on_release")
     await wait_for(
         lambda: find_popup(BackupSelectionPopup) is None,

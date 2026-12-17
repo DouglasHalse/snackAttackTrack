@@ -2,7 +2,8 @@
 
 <ErrorMessagePopup>:
     id: errorMessagePopup
-    size_hint: (0.5, 0.5)
+    size_hint: (0.7, None)
+    height: errorMessageContent.height
     canvas:
         Color:
             rgba: app.colors["secondary_background"]
@@ -10,13 +11,18 @@
             pos: self.pos
             size: self.size
     GridLayout:
+        id: errorMessageContent
         cols: 1
         padding: '10dp'
         spacing: '10dp'
+        size_hint_y: None
+        height: self.minimum_height
         Label:
             id: errorMessagePopupLabel
-            font_size: self.width / 15
-            text_size: self.size
+            font_size: self.width / 22
+            text_size: self.width, None
+            size_hint_y: None
+            height: self.texture_size[1]
             halign: 'center'
             valign: 'middle'
             bold: True            

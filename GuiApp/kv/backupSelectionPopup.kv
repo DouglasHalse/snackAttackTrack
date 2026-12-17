@@ -2,12 +2,15 @@
 
 <BackupEntryButton>:
     size_hint_y: None
-    height: 48
+    height: 96
     background_normal: ''
     background_down: ''
     background_color: app.colors["button"]
     color: 0, 0, 0, 1
-    font_size: 24
+    font_size: 22
+    halign: 'center'
+    valign: 'middle'
+    text_size: self.width - 20, None
 
 <BackupSelectionPopup>:
     size_hint: (0.9, 0.85)
