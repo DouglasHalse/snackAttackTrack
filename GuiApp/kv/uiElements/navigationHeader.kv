@@ -2,7 +2,8 @@
 
 <NavigationHeader>:
     rows: 1
-    size_hint: 1, 0.2
+    size_hint: 1, None
+    height: self.width / 8 if self.width >= 512 else 64
     canvas:
         Color:
             rgba: 0.392, 0.839, 0.859, 1
