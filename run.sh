@@ -3,6 +3,10 @@
 # Change to the script's directory (works from any path)
 cd "$(dirname "$0")"
 
+# Keep startup and crash output visible when launched by cron.
+mkdir -p logs
+exec >> logs/run.log 2>&1
+
 # Verify venv exists
 if [[ ! -d ./venv ]]
 then

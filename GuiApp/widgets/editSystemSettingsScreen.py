@@ -503,14 +503,21 @@ class EditSystemSettingsScreen(GridLayoutScreen):
             f"{removable}"
         ).open()
 
-    def _verifyBackupOnStick(self, archive_path: str):
-        """Unmount and remount the stick, then check the archive is really there."""
+    @staticmethod
+    def _releaseDrive(target_drive: str):
+        threading.Thread(
+            target=USBManager.unmount_drive,
+            args=(target_drive,),
+            daemon=True,
+        ).start()
+
+    @staticmethod
+    def _checkBackupOnStick(drive: str, archive_path: str):
         expected_name = os.path.basename(archive_path)
-        verify_mounts = USBManager.detect_drives()
         archived = next(
             (
                 backup
-                for backup in list_backups(verify_mounts[0])
+                for backup in list_backups(drive)
                 if os.path.basename(backup.archive_path) == expected_name
             ),
             None,
@@ -523,25 +530,29 @@ class EditSystemSettingsScreen(GridLayoutScreen):
             raise BackupError(
                 "The backup could not be verified on the USB stick."
             ) from error
-        return verify_mounts[0]
 
     def _runBackupWorker(self):
+        mounted_drive = None
         try:
-            target_drive = USBManager.detect_drives()[0]
+            mounted_drive = USBManager.detect_drives()[0]
             info = create_backup(
-                destination_drive=target_drive,
+                destination_drive=mounted_drive,
                 database_path=self.manager.database.database_path,
                 settings_path=self.manager.settingsManager.file_path,
                 log_dir=app_logger.LOG_DIR,
             )
-            if not USBManager.unmount_drive(target_drive):
+            if not USBManager.unmount_drive(mounted_drive):
                 raise BackupError("Could not finish writing to the USB stick.")
-            verify_drive = self._verifyBackupOnStick(info.archive_path)
-            unmounted = USBManager.unmount_drive(verify_drive)
+            mounted_drive = None
+            mounted_drive = USBManager.detect_drives()[0]
+            self._checkBackupOnStick(mounted_drive, info.archive_path)
+            unmounted = USBManager.unmount_drive(mounted_drive)
         except (USBError, BackupError, OSError) as error:
+            if mounted_drive:
+                USBManager.unmount_drive(mounted_drive)
             self._onBackupRestoreFailed(str(error))
             return
-        self._onBackupFinished(info, unmounted, verify_drive)
+        self._onBackupFinished(info, unmounted, mounted_drive)
 
     def backupData(self, *_args):
         """Export store data to the inserted USB stick."""
@@ -559,20 +570,24 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         popup.bind(
             on_selected=lambda _popup, backup: self._confirmRestore(
                 target_drive, backup
-            )
+            ),
+            on_canceled=lambda _popup: self._releaseDrive(target_drive),
         )
         popup.open()
 
     def _runListBackupsWorker(self):
+        mounted_drive = None
         try:
-            target_drive = USBManager.detect_drives()[0]
-            backups = list_backups(target_drive)
+            mounted_drive = USBManager.detect_drives()[0]
+            backups = list_backups(mounted_drive)
             if not backups:
                 raise BackupError("No backups were found on the USB stick.")
         except (USBError, BackupError, OSError) as error:
+            if mounted_drive:
+                USBManager.unmount_drive(mounted_drive)
             self._onBackupRestoreFailed(str(error))
             return
-        self._onBackupsListed(target_drive, backups)
+        self._onBackupsListed(mounted_drive, backups)
 
     def restoreData(self, *_args):
         """Pick a backup from the USB stick and restore it."""
@@ -590,7 +605,10 @@ class EditSystemSettingsScreen(GridLayoutScreen):
             ),
             custom_remove_button_text="Restore",
         )
-        popup.bind(on_removed=lambda *_args: self._startRestore(target_drive, backup))
+        popup.bind(
+            on_removed=lambda *_args: self._startRestore(target_drive, backup),
+            on_canceled=lambda *_args: self._releaseDrive(target_drive),
+        )
         popup.open()
 
     @mainthread
@@ -603,6 +621,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
                 close_database=self.manager.database.close,
             )
         except (BackupError, OSError) as error:
+            self._releaseDrive(target_drive)
             self._onBackupRestoreFailed(str(error))
             return
         self._hideProgress()
@@ -619,6 +638,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
                 settings_path=self.manager.settingsManager.file_path,
             )
         except (BackupError, OSError) as error:
+            USBManager.unmount_drive(target_drive)
             self._onBackupRestoreFailed(str(error))
             return
         self._applyStagedRestore(target_drive, staged)

@@ -143,6 +143,37 @@ async def test_backup_error_when_archive_missing_after_remount(
 
 
 @pytest.mark.asyncio
+async def test_backup_error_releases_stick_when_writing_fails(
+    app_with_nothing, tmp_path, monkeypatch
+):
+    screen = settings_screen(app_with_nothing)
+    drive = tmp_path / "usb"
+    drive.mkdir()
+    unmounts = []
+    monkeypatch.setattr(USBManager, "detect_drives", lambda: [str(drive)])
+    monkeypatch.setattr(
+        USBManager,
+        "unmount_drive",
+        lambda target: unmounts.append(target) or True,
+    )
+
+    def failing_backup(**_kwargs):
+        raise BackupError("write exploded")
+
+    monkeypatch.setattr(
+        "widgets.editSystemSettingsScreen.create_backup", failing_backup
+    )
+    await wait_for(lambda: screen._backupRow is not None)
+
+    screen._backupRow.ids.button.dispatch("on_release")
+
+    popup = await wait_popup(ErrorMessagePopup, "error popup did not open")
+    assert "write exploded" in popup.ids.errorMessagePopupLabel.text
+    assert unmounts == [str(drive)]
+    await dismiss_popup(popup)
+
+
+@pytest.mark.asyncio
 async def test_backup_error_when_unmount_fails(app_with_nothing, tmp_path, monkeypatch):
     screen = settings_screen(app_with_nothing)
     drive = tmp_path / "usb"
@@ -219,13 +250,20 @@ async def test_restore_without_backups_shows_error(
     screen = settings_screen(app_with_nothing)
     drive = tmp_path / "usb"
     drive.mkdir()
+    unmounts = []
     monkeypatch.setattr(USBManager, "detect_drives", lambda: [str(drive)])
+    monkeypatch.setattr(
+        USBManager,
+        "unmount_drive",
+        lambda target: unmounts.append(target) or True,
+    )
     await wait_for(lambda: screen._restoreRow is not None)
 
     screen._restoreRow.ids.button.dispatch("on_release")
 
     popup = await wait_popup(ErrorMessagePopup, "error popup did not open")
     assert "No backups were found" in popup.ids.errorMessagePopupLabel.text
+    assert unmounts == [str(drive)]
     await dismiss_popup(popup)
 
 
@@ -279,6 +317,141 @@ async def test_restore_selection_lists_backups_newest_first_with_counts(
         lambda: find_popup(BackupSelectionPopup) is None,
         message="selection popup did not close",
     )
+
+
+@pytest.mark.asyncio
+async def test_restore_selection_cancel_unmounts_usb_stick(
+    app_with_nothing, tmp_path, monkeypatch
+):
+    app = app_with_nothing
+    screen = settings_screen(app)
+    drive = tmp_path / "usb"
+    drive.mkdir()
+    logs = make_log_dir(tmp_path, monkeypatch)
+    unmounts = []
+    monkeypatch.setattr(USBManager, "detect_drives", lambda: [str(drive)])
+    monkeypatch.setattr(
+        USBManager,
+        "unmount_drive",
+        lambda target: unmounts.append(target) or True,
+    )
+    create_backup(
+        destination_drive=str(drive),
+        database_path=app.screenManager.database.database_path,
+        settings_path=app.settingsManager.file_path,
+        log_dir=str(logs),
+        now=datetime(2026, 12, 17, 9, 0, 0),
+    )
+    await wait_for(lambda: screen._restoreRow is not None)
+
+    screen._restoreRow.ids.button.dispatch("on_release")
+    selection = await wait_popup(
+        BackupSelectionPopup, "backup selection popup did not open"
+    )
+    selection.cancel_button_pressed()
+
+    await wait_for(
+        lambda: find_popup(BackupSelectionPopup) is None,
+        message="selection popup did not close",
+    )
+    await wait_for(
+        lambda: unmounts == [str(drive)],
+        message="USB stick was not unmounted after cancel",
+    )
+    assert screen._backupRestoreBusy is False
+
+
+@pytest.mark.asyncio
+async def test_restore_confirmation_cancel_unmounts_usb_stick(
+    app_with_nothing, tmp_path, monkeypatch
+):
+    app = app_with_nothing
+    screen = settings_screen(app)
+    drive = tmp_path / "usb"
+    drive.mkdir()
+    logs = make_log_dir(tmp_path, monkeypatch)
+    unmounts = []
+    monkeypatch.setattr(USBManager, "detect_drives", lambda: [str(drive)])
+    monkeypatch.setattr(
+        USBManager,
+        "unmount_drive",
+        lambda target: unmounts.append(target) or True,
+    )
+    create_backup(
+        destination_drive=str(drive),
+        database_path=app.screenManager.database.database_path,
+        settings_path=app.settingsManager.file_path,
+        log_dir=str(logs),
+        now=datetime(2026, 12, 17, 9, 0, 0),
+    )
+    await wait_for(lambda: screen._restoreRow is not None)
+
+    screen._restoreRow.ids.button.dispatch("on_release")
+    selection = await wait_popup(
+        BackupSelectionPopup, "backup selection popup did not open"
+    )
+    selection.ids.backupList.children[0].dispatch("on_release")
+    confirm = await wait_popup(
+        RemoveConfirmationPopup, "confirmation popup did not open"
+    )
+    confirm.cancel_button_pressed()
+
+    await wait_for(
+        lambda: find_popup(RemoveConfirmationPopup) is None,
+        message="confirmation popup did not close",
+    )
+    await wait_for(
+        lambda: unmounts == [str(drive)],
+        message="USB stick was not unmounted after cancel",
+    )
+    assert find_popup(ErrorMessagePopup) is None
+    assert screen._backupRestoreBusy is False
+
+
+@pytest.mark.asyncio
+async def test_restore_failure_unmounts_usb_stick(
+    app_with_nothing, tmp_path, monkeypatch
+):
+    app = app_with_nothing
+    screen = settings_screen(app)
+    drive = tmp_path / "usb"
+    drive.mkdir()
+    logs = make_log_dir(tmp_path, monkeypatch)
+    unmounts = []
+    monkeypatch.setattr(USBManager, "detect_drives", lambda: [str(drive)])
+    monkeypatch.setattr(
+        USBManager,
+        "unmount_drive",
+        lambda target: unmounts.append(target) or True,
+    )
+    create_backup(
+        destination_drive=str(drive),
+        database_path=app.screenManager.database.database_path,
+        settings_path=app.settingsManager.file_path,
+        log_dir=str(logs),
+        now=datetime(2026, 12, 17, 9, 0, 0),
+    )
+
+    def failing_stage(**_kwargs):
+        raise BackupError("broken archive")
+
+    monkeypatch.setattr("widgets.editSystemSettingsScreen.stage_restore", failing_stage)
+    await wait_for(lambda: screen._restoreRow is not None)
+
+    screen._restoreRow.ids.button.dispatch("on_release")
+    selection = await wait_popup(
+        BackupSelectionPopup, "backup selection popup did not open"
+    )
+    selection.ids.backupList.children[0].dispatch("on_release")
+    confirm = await wait_popup(
+        RemoveConfirmationPopup, "confirmation popup did not open"
+    )
+    confirm.remove_button_pressed()
+
+    popup = await wait_popup(ErrorMessagePopup, "error popup did not open")
+    assert "broken archive" in popup.ids.errorMessagePopupLabel.text
+    assert unmounts[-1] == str(drive)
+    await dismiss_popup(popup)
 
 
 @pytest.mark.asyncio
