@@ -3,18 +3,20 @@
 # pylint: disable=redefined-outer-name,protected-access
 
 import sqlite3
+import threading
 from datetime import datetime
 
 import pytest
 from kivy.core.window import Window
 
 import logger as app_logger
-from backup import BACKUP_DIR_NAME, create_backup
+from backup import BACKUP_DIR_NAME, BackupError, create_backup
 from tests.helpers import wait_for
 from usb_manager import NoUSBDeviceError, USBManager
 from widgets.editSystemSettingsScreen import ButtonOptionRow, SettingsSection
 from widgets.popups.backupSelectionPopup import BackupSelectionPopup
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
+from widgets.popups.progressPopup import ProgressPopup
 from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
 
 
@@ -110,6 +112,37 @@ async def test_backup_writes_archive_to_usb_drive(
     assert screen._backupRestoreBusy is False
     assert screen._backupRow.ids.button.disabled is False
     await dismiss_popup(popup)
+
+
+@pytest.mark.asyncio
+async def test_backup_shows_progress_while_saving(
+    app_with_nothing, tmp_path, monkeypatch
+):
+    screen = settings_screen(app_with_nothing)
+    await wait_for(lambda: screen._backupRow is not None)
+    gate = threading.Event()
+
+    def slow_backup(**_kwargs):
+        gate.wait(timeout=5)
+        raise BackupError("cancelled for test")
+
+    monkeypatch.setattr("widgets.editSystemSettingsScreen.create_backup", slow_backup)
+    monkeypatch.setattr(USBManager, "detect_drives", lambda: [str(tmp_path)])
+    monkeypatch.setattr(USBManager, "unmount_drive", lambda target: True)
+
+    screen._backupRow.ids.button.dispatch("on_release")
+
+    progress = await wait_popup(ProgressPopup, "progress popup did not open")
+    assert "Backing up data" in progress.ids.progressLabel.text
+    assert screen._backupRestoreBusy is True
+    gate.set()
+    error = await wait_popup(ErrorMessagePopup, "error popup did not open")
+    assert "cancelled for test" in error.ids.errorMessagePopupLabel.text
+    await wait_for(
+        lambda: find_popup(ProgressPopup) is None,
+        message="progress popup did not close",
+    )
+    await dismiss_popup(error)
 
 
 @pytest.mark.asyncio

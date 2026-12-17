@@ -21,6 +21,7 @@ from usb_manager import USBError, USBManager
 from widgets.GridLayoutScreen import GridLayoutScreen
 from widgets.popups.backupSelectionPopup import BackupSelectionPopup
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
+from widgets.popups.progressPopup import ProgressPopup
 from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
 from widgets.settingsManager import (
     PaymentMethodType,
@@ -234,6 +235,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         self._backupRow = None
         self._restoreRow = None
         self._backupRestoreBusy = False
+        self._progressPopup = None
         Clock.schedule_once(lambda dt: self.init_settings())
         self.ids.header.bind(on_back_button_pressed=self.on_back_button_pressed)
 
@@ -462,13 +464,27 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         self._backupRow.ids.button.disabled = busy
         self._restoreRow.ids.button.disabled = busy
 
+    def _showProgress(self, message: str):
+        if self._progressPopup is None:
+            self._progressPopup = ProgressPopup(message=message)
+            self._progressPopup.open()
+        else:
+            self._progressPopup.set_message(message)
+
+    def _hideProgress(self):
+        if self._progressPopup is not None:
+            self._progressPopup.dismiss(animation=False)
+            self._progressPopup = None
+
     @mainthread
     def _onBackupRestoreFailed(self, message: str):
+        self._hideProgress()
         self._setBackupRestoreBusy(False)
         ErrorMessagePopup(message).open()
 
     @mainthread
     def _onBackupFinished(self, info: BackupInfo, unmounted: bool):
+        self._hideProgress()
         self._setBackupRestoreBusy(False)
         removable = (
             "The USB stick was unmounted. You can remove it now."
@@ -504,10 +520,12 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         if self._backupRestoreBusy:
             return
         self._setBackupRestoreBusy(True)
+        self._showProgress("Backing up data to the USB stick...\nPlease wait.")
         threading.Thread(target=self._runBackupWorker, daemon=True).start()
 
     @mainthread
     def _onBackupsListed(self, target_drive: str, backups):
+        self._hideProgress()
         self._setBackupRestoreBusy(False)
         popup = BackupSelectionPopup(backups=backups)
         popup.bind(
@@ -533,6 +551,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         if self._backupRestoreBusy:
             return
         self._setBackupRestoreBusy(True)
+        self._showProgress("Looking for backups on the USB stick...\nPlease wait.")
         threading.Thread(target=self._runListBackupsWorker, daemon=True).start()
 
     def _confirmRestore(self, target_drive: str, backup: BackupInfo):
@@ -558,6 +577,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         except (BackupError, OSError) as error:
             self._onBackupRestoreFailed(str(error))
             return
+        self._hideProgress()
         USBManager.unmount_drive(target_drive)
         self._setBackupRestoreBusy(False)
         ErrorMessagePopup("Restore complete. The application will restart now.").open()
@@ -577,6 +597,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
 
     def _startRestore(self, target_drive: str, backup: BackupInfo):
         self._setBackupRestoreBusy(True)
+        self._showProgress("Restoring backup...\nPlease wait.")
         threading.Thread(
             target=self._stageRestoreWorker,
             args=(target_drive, backup),
