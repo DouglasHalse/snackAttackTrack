@@ -1,5 +1,7 @@
 """Popups for device settings: Wi-Fi, date/time, system info and power rows."""
 
+# pylint: disable=too-many-lines
+
 import logging
 import re
 import threading
@@ -9,10 +11,17 @@ from device.errors import DeviceError
 from device.network import NetworkService, NetworkStatus, WifiNetwork, WifiProfile
 from device.system import PowerService, SystemInfoService, TimeService, TimeStatus
 from kivy.clock import Clock, mainthread
-from kivy.properties import BooleanProperty, ObjectProperty
+from kivy.graphics import Color, Line
+from kivy.properties import (
+    BooleanProperty,
+    ListProperty,
+    NumericProperty,
+    ObjectProperty,
+)
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.modalview import ModalView
+from kivy.uix.widget import Widget
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.popups.progressPopup import ProgressPopup
 from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
@@ -34,6 +43,56 @@ class WifiForgetButton(Button):
     pass
 
 
+class LoadingSpinner(Widget):
+    """Small rotating arc used for inline Wi-Fi loading and connecting states."""
+
+    active = BooleanProperty(False)
+    angle = NumericProperty(0)
+    spinner_color = ListProperty([0, 0, 0, 1])
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._event = None
+        with self.canvas:
+            self._color = Color(*self.spinner_color)
+            self._arc = Line(width=3)
+        self.bind(
+            pos=self._redraw,
+            size=self._redraw,
+            angle=self._redraw,
+            spinner_color=self._redraw_color,
+            active=self._on_active,
+        )
+        self._redraw()
+
+    def _redraw_color(self, *_args):
+        self._color.rgba = self.spinner_color
+
+    def _on_active(self, _instance, active):
+        if active and self._event is None:
+            self._event = Clock.schedule_interval(self._tick, 0.08)
+        elif not active and self._event is not None:
+            Clock.unschedule(self._event)
+            self._event = None
+            self.angle = 0
+
+    def _tick(self, _dt):
+        self.angle = (self.angle + 30) % 360
+
+    def _redraw(self, *_args):
+        if not hasattr(self, "_arc"):
+            return
+        radius = max(2.0, min(self.width, self.height) / 2.0 - 2.0)
+        self._arc.circle = (
+            self.center_x,
+            self.center_y,
+            radius,
+            self.angle,
+            self.angle + 270,
+        )
+        self._arc.width = max(2.0, min(self.width, self.height) * 0.12)
+
+
 def _security_label(network: WifiNetwork) -> str:
     return network.security if network.security else "Open"
 
@@ -49,7 +108,7 @@ def _network_details(network: WifiNetwork) -> str:
 
 
 class WifiNetworkRow(BoxLayout):
-    """One Wi-Fi network entry with a Forget button for saved profiles."""
+    """One Wi-Fi network entry with a Forget button and inline busy spinner."""
 
     def __init__(
         self,
@@ -62,48 +121,88 @@ class WifiNetworkRow(BoxLayout):
         super().__init__(**kwargs)
         self.network = network
         self.profile = profile
-        self.ids.ssidButton.text = _network_details(network)
-        if network.in_use:
-            self.ids.ssidButton.disabled = True
-        else:
-            self.ids.ssidButton.bind(
-                on_release=lambda *_args: on_select(network) if on_select else None
-            )
-        if profile is not None and on_forget is not None:
-            self.ids.forgetButton.bind(on_release=lambda *_args: on_forget(profile))
+        self._on_select = on_select
+        self._on_forget = on_forget
+        self._busy_text = ""
+        self.ids.ssidButton.bind(on_release=lambda *_args: self._select())
+        self.ids.forgetButton.bind(on_release=lambda *_args: self._forget())
+        self._update_content()
+
+    def _select(self):
+        if self._busy_text or self.network.in_use:
+            return
+        if self._on_select is not None:
+            self._on_select(self.network)
+
+    def _forget(self):
+        if self._busy_text or self.profile is None:
+            return
+        if self._on_forget is not None:
+            self._on_forget(self.profile)
+
+    def set_busy(self, text: str):
+        """Show an inline spinner and busy label on this row."""
+        self._busy_text = text or ""
+        busy = bool(self._busy_text)
+        self.ids.spinnerBox.width = 34 if busy else 0
+        self.ids.spinnerBox.opacity = 1 if busy else 0
+        self.ids.connectSpinner.active = busy
+        self._update_content()
+
+    def _update_content(self):
+        details = _network_details(self.network)
+        if self._busy_text:
+            details = f"{details} · {self._busy_text}"
+        self.ids.ssidButton.text = details
+        self.ids.ssidButton.disabled = self.network.in_use or bool(self._busy_text)
+        has_profile = self.profile is not None and self._on_forget is not None
+        self.ids.forgetButton.disabled = not has_profile or bool(self._busy_text)
+        if has_profile:
+            self.ids.forgetButton.width = 100
+            self.ids.forgetButton.opacity = 1
         else:
             self.ids.forgetButton.width = 0
             self.ids.forgetButton.opacity = 0
-            self.ids.forgetButton.disabled = True
 
 
 class WifiPopup(ModalView):
+    # pylint: disable=too-many-instance-attributes
     """Scan for networks, connect, and forget saved Wi-Fi profiles."""
 
     def __init__(
         self,
         networkService: Optional[NetworkService] = None,
         popupFactory: Callable = ErrorMessagePopup,
-        progressFactory: Callable = ProgressPopup,
         rescan: bool = True,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.networkService = networkService or NetworkService()
         self._popupFactory = popupFactory
-        self._progressFactory = progressFactory
         self._rescan = rescan
-        self._progress: Optional[ProgressPopup] = None
+        self._loading = False
+        self._networks: List[WifiNetwork] = []
+        self._profiles: List[WifiProfile] = []
+        self._status: Optional[NetworkStatus] = None
+        self._busy_ssid: Optional[str] = None
+        self._busy_uuid: Optional[str] = None
+        self._set_loading(True, "Looking for Wi-Fi networks...")
+        self.ids.statusLabel.text = "Checking Wi-Fi..."
         Clock.schedule_once(lambda _dt: self.refresh(), 0)
 
     def refresh(self):
         """Reload connection status and scan for nearby networks."""
-        self.ids.rescanButton.disabled = True
+        if self._busy_ssid or self._busy_uuid:
+            return
+        self._clear_network_list()
+        self._networks = []
         if not self.networkService.available():
+            self._set_loading(False)
             self.ids.statusLabel.text = "Wi-Fi is not available on this device."
             self.ids.rescanButton.disabled = True
             return
-        self.ids.statusLabel.text = "Looking for Wi-Fi networks..."
+        self._set_loading(True, "Looking for Wi-Fi networks...")
+        self.ids.statusLabel.text = "Checking Wi-Fi..."
         threading.Thread(target=self._load_worker, daemon=True).start()
 
     def _load_worker(self):
@@ -118,8 +217,8 @@ class WifiPopup(ModalView):
 
     @mainthread
     def _on_load_failed(self, message: str):
+        self._set_loading(False)
         self.ids.statusLabel.text = message
-        self.ids.rescanButton.disabled = False
 
     @mainthread
     def _on_loaded(
@@ -128,23 +227,68 @@ class WifiPopup(ModalView):
         networks: List[WifiNetwork],
         profiles: List[WifiProfile],
     ):
+        self._status = status
+        self._networks = networks
+        self._profiles = profiles
+        for network in self._networks:
+            if network.in_use:
+                network.known = True
+        self._set_loading(False)
+        self._render_networks()
         self.ids.statusLabel.text = self._status_text(status)
-        self.ids.rescanButton.disabled = False
-        profile_map = {profile.name: profile for profile in profiles}
-        self._clear_network_list()
         if not networks:
             self.ids.statusLabel.text = (
                 f"{self.ids.statusLabel.text} No networks found."
             ).strip()
-            return
-        for network in networks:
+
+    def _render_networks(self):
+        self._clear_network_list()
+        profile_map = {profile.name: profile for profile in self._profiles}
+        for network in self._networks:
             row = WifiNetworkRow(
                 network=network,
                 profile=profile_map.get(network.ssid),
                 on_select=self.select_network,
                 on_forget=self.confirm_forget,
             )
+            if self._busy_ssid == network.ssid:
+                row.set_busy("Connecting...")
+            elif (
+                self._busy_uuid is not None
+                and row.profile is not None
+                and row.profile.uuid == self._busy_uuid
+            ):
+                row.set_busy("Forgetting...")
             self.ids.networkList.add_widget(row)
+
+    def _set_loading(self, loading: bool, message: Optional[str] = None):
+        self._loading = loading
+        self.ids.loadingBox.height = 64 if loading else 0
+        self.ids.loadingBox.opacity = 1 if loading else 0
+        self.ids.loadingBox.disabled = not loading
+        self.ids.loadingSpinner.active = loading
+        if message is not None:
+            self.ids.loadingLabel.text = message
+        self._update_rescan_enabled()
+
+    def _update_rescan_enabled(self):
+        self.ids.rescanButton.disabled = (
+            self._loading or bool(self._busy_ssid) or bool(self._busy_uuid)
+        )
+
+    def _mark_ssid_busy(self, ssid: str, text: str):
+        for row in self.ids.networkList.children:
+            if isinstance(row, WifiNetworkRow) and row.network.ssid == ssid:
+                row.set_busy(text)
+
+    def _mark_profile_busy(self, uuid: str, text: str):
+        for row in self.ids.networkList.children:
+            if (
+                isinstance(row, WifiNetworkRow)
+                and row.profile is not None
+                and row.profile.uuid == uuid
+            ):
+                row.set_busy(text)
 
     def _status_text(self, status: NetworkStatus) -> str:
         if status.connected_ssid:
@@ -160,7 +304,7 @@ class WifiPopup(ModalView):
             self.ids.networkList.remove_widget(child)
 
     def select_network(self, network: WifiNetwork):
-        if network.in_use:
+        if network.in_use or self._busy_ssid or self._busy_uuid or self._loading:
             return
         if network.security:
             popup = WifiPasswordPopup(
@@ -174,9 +318,12 @@ class WifiPopup(ModalView):
             self.connect_network(network, None)
 
     def connect_network(self, network: WifiNetwork, password: Optional[str]):
-        if self._progress is not None:
+        if self._busy_ssid or self._busy_uuid:
             return
-        self._show_progress(f"Connecting to {network.ssid}...\nPlease wait.")
+        self._busy_ssid = network.ssid
+        self._mark_ssid_busy(network.ssid, "Connecting...")
+        self.ids.statusLabel.text = f"Connecting to {network.ssid}..."
+        self._update_rescan_enabled()
         threading.Thread(
             target=self._connect_worker,
             args=(network, password),
@@ -187,17 +334,52 @@ class WifiPopup(ModalView):
         try:
             self.networkService.connect(network.ssid, password=password)
         except (DeviceError, OSError) as error:
-            self._on_action_failed(str(error))
+            self._on_connect_failed(network.ssid, str(error))
             return
         self._on_connected(network.ssid)
 
     @mainthread
+    def _on_connect_failed(self, ssid: str, message: str):
+        self._busy_ssid = None
+        self._mark_ssid_busy(ssid, "")
+        self._update_rescan_enabled()
+        self.ids.statusLabel.text = (
+            self._status_text(self._status)
+            if self._status is not None
+            else "Not connected to Wi-Fi."
+        )
+        self._popupFactory(message).open()
+
+    @mainthread
     def _on_connected(self, ssid: str):
-        self._hide_progress()
-        self.ids.statusLabel.text = f"Connected to {ssid}."
-        self.refresh()
+        self._busy_ssid = None
+        target = next((net for net in self._networks if net.ssid == ssid), None)
+        for net in self._networks:
+            net.in_use = net is target
+        if target is not None:
+            target.known = True
+            self._networks.remove(target)
+            self._networks.insert(0, target)
+            self._status = NetworkStatus(
+                available=True,
+                connected_ssid=ssid,
+                signal=target.signal,
+                ipv4=None,
+                wifi_enabled=self._status.wifi_enabled if self._status else True,
+                ethernet_connected=(
+                    self._status.ethernet_connected if self._status else False
+                ),
+            )
+        else:
+            self._status = NetworkStatus(available=True, connected_ssid=ssid)
+        self._render_networks()
+        self.ids.statusLabel.text = self._status_text(self._status)
+        self._update_rescan_enabled()
+        self._refresh_status_silently(expected_ssid=ssid)
 
     def confirm_forget(self, profile: WifiProfile):
+        if self._busy_ssid or self._busy_uuid:
+            return
         popup = RemoveConfirmationPopup(
             question_text=f"Forget Wi-Fi network '{profile.name}'?",
             custom_remove_button_text="Forget",
@@ -206,7 +388,12 @@ class WifiPopup(ModalView):
         popup.open()
 
     def forget_profile(self, profile: WifiProfile):
-        self._show_progress(f"Forgetting {profile.name}...\nPlease wait.")
+        if self._busy_ssid or self._busy_uuid:
+            return
+        self._busy_uuid = profile.uuid
+        self._mark_profile_busy(profile.uuid, "Forgetting...")
+        self.ids.statusLabel.text = f"Forgetting {profile.name}..."
+        self._update_rescan_enabled()
         threading.Thread(
             target=self._forget_worker, args=(profile,), daemon=True
         ).start()
@@ -215,35 +402,69 @@ class WifiPopup(ModalView):
         try:
             self.networkService.forget(profile.uuid)
         except (DeviceError, OSError) as error:
-            self._on_action_failed(str(error))
+            self._on_forget_failed(profile.uuid, str(error))
             return
-        self._on_forgotten(profile.name)
+        self._on_forgotten(profile)
 
     @mainthread
-    def _on_forgotten(self, name: str):
-        self._hide_progress()
-        self.ids.statusLabel.text = f"Forgot {name}."
-        self.refresh()
-
-    @mainthread
-    def _on_action_failed(self, message: str):
-        self._hide_progress()
+    def _on_forget_failed(self, uuid: str, message: str):
+        self._busy_uuid = None
+        self._mark_profile_busy(uuid, "")
+        self._update_rescan_enabled()
         self._popupFactory(message).open()
 
-    def _show_progress(self, message: str):
-        if self._progress is None:
-            self._progress = self._progressFactory(message=message)
-            self._progress.open()
-        else:
-            self._progress.set_message(message)
+    @mainthread
+    def _on_forgotten(self, profile: WifiProfile):
+        self._busy_uuid = None
+        self._profiles = [
+            saved for saved in self._profiles if saved.uuid != profile.uuid
+        ]
+        for network in self._networks:
+            if network.ssid == profile.name or (
+                profile.ssid is not None and network.ssid == profile.ssid
+            ):
+                network.known = False
+        self._render_networks()
+        self.ids.statusLabel.text = f"Forgot {profile.name}."
+        self._update_rescan_enabled()
+        self._refresh_status_silently()
 
-    def _hide_progress(self):
-        if self._progress is not None:
-            self._progress.dismiss(animation=False)
-            self._progress = None
+    def _refresh_status_silently(self, expected_ssid: Optional[str] = None):
+        threading.Thread(
+            target=self._status_worker,
+            args=(expected_ssid,),
+            daemon=True,
+        ).start()
+
+    def _status_worker(self, expected_ssid: Optional[str]):
+        try:
+            status = self.networkService.status()
+            profiles = self.networkService.saved_profiles()
+        except (DeviceError, OSError):
+            return
+        self._on_status_refreshed(status, profiles, expected_ssid)
+
+    @mainthread
+    def _on_status_refreshed(
+        self,
+        status: NetworkStatus,
+        profiles: List[WifiProfile],
+        expected_ssid: Optional[str],
+    ):
+        if self._loading or self._busy_ssid or self._busy_uuid:
+            return
+        if expected_ssid and status.connected_ssid != expected_ssid:
+            return
+        self._status = status
+        self._profiles = profiles
+        known = {profile.name for profile in profiles if profile.name}
+        known.update(profile.ssid for profile in profiles if profile.ssid)
+        for network in self._networks:
+            network.known = network.in_use or network.ssid in known
+        self._render_networks()
+        self.ids.statusLabel.text = self._status_text(status)
 
     def close(self):
-        self._hide_progress()
         self.dismiss()
 
 

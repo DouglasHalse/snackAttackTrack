@@ -2,6 +2,8 @@
 
 # pylint: disable=redefined-outer-name,protected-access
 
+import threading
+
 import pytest
 from kivy.core.window import Window
 
@@ -50,17 +52,24 @@ class _FakeProgress:
 
 
 class _FakeNetworkService:
+    # pylint: disable=too-many-instance-attributes
     def __init__(self, connect_error=None):
         self.connect_error = connect_error
         self.connected = []
         self.forgotten = []
         self.scan_calls = 0
         self.available_result = True
+        self.scan_gate = None
+        self.connect_gate = None
+        self.status_gate = None
+        self.profiles = [WifiProfile(uuid="uuid-cafe", name="Cafe")]
 
     def available(self):
         return self.available_result
 
     def status(self):
+        if self.status_gate is not None:
+            self.status_gate.wait(timeout=2)
         return NetworkStatus(
             available=True,
             connected_ssid="HomeNet",
@@ -71,6 +80,8 @@ class _FakeNetworkService:
 
     def scan(self, rescan=True, timeout=20):
         self.scan_calls += 1
+        if self.scan_gate is not None:
+            self.scan_gate.wait(timeout=2)
         return [
             WifiNetwork("HomeNet", 82, "WPA2", in_use=True, known=False),
             WifiNetwork("Cafe", 65, "WPA2", known=True),
@@ -78,15 +89,18 @@ class _FakeNetworkService:
         ]
 
     def saved_profiles(self):
-        return [WifiProfile(uuid="uuid-cafe", name="Cafe")]
+        return list(self.profiles)
 
     def connect(self, ssid, password=None, hidden=False, timeout=60):
+        if self.connect_gate is not None:
+            self.connect_gate.wait(timeout=2)
         if self.connect_error is not None:
             raise self.connect_error
         self.connected.append((ssid, password))
 
     def forget(self, uuid):
         self.forgotten.append(uuid)
+        self.profiles = [p for p in self.profiles if p.uuid != uuid]
 
 
 class _FakeTimeService:
@@ -160,7 +174,6 @@ async def test_wifi_popup_shows_status_and_networks(kivy_app):
     popup = WifiPopup(
         networkService=service,
         popupFactory=_FakePopup,
-        progressFactory=_FakeProgress,
         rescan=False,
     )
     popup.open()
@@ -171,6 +184,7 @@ async def test_wifi_popup_shows_status_and_networks(kivy_app):
     try:
         assert "Connected to HomeNet" in popup.ids.statusLabel.text
         assert "192.168.0.83" in popup.ids.statusLabel.text
+        assert popup.ids.loadingSpinner.active is False
         rows = popup.ids.networkList.children
         assert any(isinstance(row, WifiNetworkRow) for row in rows)
         home_row = next(row for row in rows if row.network.ssid == "HomeNet")
@@ -183,28 +197,113 @@ async def test_wifi_popup_shows_status_and_networks(kivy_app):
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_connects_open_network(kivy_app):
+async def test_wifi_popup_loading_clears_previous_list_on_rescan(kivy_app):
     service = _FakeNetworkService()
-    progress = []
+    service.scan_gate = threading.Event()
     popup = WifiPopup(
         networkService=service,
         popupFactory=_FakePopup,
-        progressFactory=lambda **kwargs: progress.append(_FakeProgress(**kwargs))
-        or progress[-1],
+        rescan=False,
+    )
+    popup.open()
+    try:
+        await wait_for(lambda: service.scan_calls == 1)
+        assert popup.ids.loadingSpinner.active is True
+        assert popup.ids.loadingBox.height == 64
+        assert not popup.ids.networkList.children
+        assert popup.ids.rescanButton.disabled is True
+
+        service.scan_gate.set()
+        await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+        await wait_for(lambda: popup.ids.loadingSpinner.active is False)
+        assert popup.ids.loadingBox.height == 0
+
+        service.scan_gate = threading.Event()
+        popup.refresh()
+        assert not popup.ids.networkList.children
+        assert popup.ids.loadingSpinner.active is True
+        assert popup.ids.rescanButton.disabled is True
+
+        service.scan_gate.set()
+        await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+        await wait_for(lambda: popup.ids.loadingSpinner.active is False)
+    finally:
+        if service.scan_gate is not None:
+            service.scan_gate.set()
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_wifi_popup_connects_open_network(kivy_app):
+    service = _FakeNetworkService()
+    service.connect_gate = threading.Event()
+    popup = WifiPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
         rescan=False,
     )
     popup.open()
     await wait_for(lambda: len(popup.ids.networkList.children) == 3)
     try:
-        guest = WifiNetwork("Guest", 40, "")
-        popup.select_network(guest)
-        await wait_for(lambda: service.connected == [("Guest", None)])
-        await wait_for(lambda: progress and progress[0].dismissed)
-        await wait_for(
-            lambda: popup.ids.statusLabel.text == "Connected to Guest."
-            or "Connected to HomeNet" in popup.ids.statusLabel.text
+        popup.select_network(WifiNetwork("Guest", 40, ""))
+        await wait_for(lambda: popup._busy_ssid == "Guest")
+        guest_row = next(
+            row for row in popup.ids.networkList.children if row.network.ssid == "Guest"
         )
+        assert guest_row.ids.connectSpinner.active is True
+        assert "Connecting..." in guest_row.ids.ssidButton.text
+        assert "Connecting to Guest..." in popup.ids.statusLabel.text
+        assert popup.ids.rescanButton.disabled is True
+
+        service.connect_gate.set()
+        await wait_for(lambda: service.connected == [("Guest", None)])
+        await wait_for(lambda: popup._busy_ssid is None)
+        await wait_for(
+            lambda: popup.ids.statusLabel.text.startswith("Connected to Guest")
+        )
+        rows = popup.ids.networkList.children
+        guest_row = next(row for row in rows if row.network.ssid == "Guest")
+        assert guest_row.network.in_use is True
+        assert guest_row.ids.ssidButton.disabled is True
+        assert guest_row.ids.connectSpinner.active is False
+        home_row = next(row for row in rows if row.network.ssid == "HomeNet")
+        assert home_row.network.in_use is False
+        assert popup._status.connected_ssid == "Guest"
     finally:
+        if service.connect_gate is not None:
+            service.connect_gate.set()
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_wifi_popup_updates_connected_row_immediately(kivy_app):
+    service = _FakeNetworkService()
+    popup = WifiPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+    service.status_gate = threading.Event()
+    try:
+        popup.select_network(WifiNetwork("Guest", 40, ""))
+        await wait_for(lambda: service.connected == [("Guest", None)])
+        await wait_for(
+            lambda: popup.ids.statusLabel.text.startswith("Connected to Guest")
+        )
+        assert service.status_gate.is_set() is False
+        guest_row = next(
+            row for row in popup.ids.networkList.children if row.network.ssid == "Guest"
+        )
+        assert guest_row.network.in_use is True
+        assert guest_row.ids.ssidButton.disabled is True
+        assert guest_row.ids.connectSpinner.active is False
+    finally:
+        if service.status_gate is not None:
+            service.status_gate.set()
         if popup in Window.children:
             popup.close()
 
@@ -215,7 +314,6 @@ async def test_wifi_popup_secured_network_opens_password_prompt(kivy_app):
     popup = WifiPopup(
         networkService=service,
         popupFactory=_FakePopup,
-        progressFactory=_FakeProgress,
         rescan=False,
     )
     popup.open()
@@ -252,7 +350,6 @@ async def test_wifi_popup_shows_connect_error(kivy_app):
         networkService=service,
         popupFactory=lambda *args, **kwargs: popups.append(_FakePopup(*args, **kwargs))
         or popups[-1],
-        progressFactory=_FakeProgress,
         rescan=False,
     )
     popup.open()
@@ -262,6 +359,14 @@ async def test_wifi_popup_shows_connect_error(kivy_app):
         await wait_for(lambda: len(popups) == 1)
         assert popups[0].message == "Wrong Wi-Fi password."
         assert popups[0].opened
+        await wait_for(lambda: popup._busy_ssid is None)
+        guest_row = next(
+            row for row in popup.ids.networkList.children if row.network.ssid == "Guest"
+        )
+        assert guest_row.ids.connectSpinner.active is False
+        assert "Connecting..." not in guest_row.ids.ssidButton.text
+        assert popup.ids.rescanButton.disabled is False
+        assert popup.ids.statusLabel.text.startswith("Connected to HomeNet")
     finally:
         if popup in Window.children:
             popup.close()
@@ -273,7 +378,6 @@ async def test_wifi_popup_forgets_profile(kivy_app):
     popup = WifiPopup(
         networkService=service,
         popupFactory=_FakePopup,
-        progressFactory=_FakeProgress,
         rescan=False,
     )
     popup.open()
@@ -298,6 +402,22 @@ async def test_wifi_popup_forgets_profile(kivy_app):
         confirmation.remove_button_pressed()
         await wait_for(lambda: service.forgotten == ["uuid-cafe"])
         await wait_for(lambda: confirmation not in Window.children)
+        await wait_for(
+            lambda: next(
+                (
+                    row
+                    for row in popup.ids.networkList.children
+                    if row.network.ssid == "Cafe"
+                ),
+                None,
+            )
+            is not None
+        )
+        cafe_row = next(
+            row for row in popup.ids.networkList.children if row.network.ssid == "Cafe"
+        )
+        await wait_for(lambda: cafe_row.ids.forgetButton.disabled is True)
+        assert cafe_row.ids.forgetButton.width == 0
     finally:
         if confirmation is not None and confirmation in Window.children:
             confirmation.dismiss(animation=False, force=True)
@@ -312,7 +432,6 @@ async def test_wifi_popup_unavailable_message(kivy_app):
     popup = WifiPopup(
         networkService=service,
         popupFactory=_FakePopup,
-        progressFactory=_FakeProgress,
     )
     popup.open()
     try:
@@ -321,6 +440,8 @@ async def test_wifi_popup_unavailable_message(kivy_app):
             message="unavailable message was not shown",
         )
         assert popup.ids.rescanButton.disabled is True
+        assert popup.ids.loadingSpinner.active is False
+        assert popup.ids.loadingBox.height == 0
     finally:
         if popup in Window.children:
             popup.close()
