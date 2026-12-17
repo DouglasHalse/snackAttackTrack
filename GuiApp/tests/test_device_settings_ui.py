@@ -256,6 +256,8 @@ async def test_touch_calibration_popup_saves_and_applies(tmp_path, kivy_app):
     try:
         await wait_for(lambda: len(popup.ids.calibrationArea._targets) == 4)
         area = popup.ids.calibrationArea
+        await wait_for(lambda: popup.ids.cancelButton.width > 0)
+        _assert_cancel_button_centered(area, popup)
         for target_x, target_y in area._targets:
             area.handle_tap(target_x, target_y)
         await wait_for(lambda: len(results) == 1)
@@ -269,6 +271,20 @@ async def test_touch_calibration_popup_saves_and_applies(tmp_path, kivy_app):
         touch_module.set_touch_calibration(None)
         if popup in Window.children:
             popup.dismiss(animation=False, force=True)
+
+
+def _assert_cancel_button_centered(area, popup):
+    cancel = popup.ids.cancelButton
+    assert cancel.width > 0
+    assert abs(cancel.center_x - area.center_x) <= 2
+    assert abs(cancel.center_y - area.center_y) <= 2
+    radius = area.radius
+    for target_x, target_y in area._targets:
+        overlaps = (
+            cancel.x - radius < target_x < cancel.right + radius
+            and cancel.y - radius < target_y < cancel.top + radius
+        )
+        assert overlaps is False
 
 
 def test_orientation_picker_disables_touch_test_without_touch(kivy_app):
@@ -291,6 +307,8 @@ async def test_touch_test_popup_completes_and_reports(kivy_app):
     await wait_for(lambda: len(popup.ids.testArea._targets) == 4)
     try:
         area = popup.ids.testArea
+        await wait_for(lambda: popup.ids.cancelButton.width > 0)
+        _assert_cancel_button_centered(area, popup)
         for target_x, target_y in area._targets:
             area.handle_tap(target_x, target_y)
         await wait_for(lambda: len(results) == 1)

@@ -18,8 +18,8 @@ from kivy.properties import (
     NumericProperty,
     ObjectProperty,
 )
-from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
+from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.modalview import ModalView
 from kivy.uix.widget import Widget
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
@@ -33,6 +33,10 @@ class DevicePopupActionButton(Button):
 
 class DevicePopupButton(Button):
     pass
+
+
+class TimeModeButton(Button):
+    is_active = BooleanProperty(False)
 
 
 class WifiEntryButton(Button):
@@ -107,8 +111,8 @@ def _network_details(network: WifiNetwork) -> str:
     return f"{network.ssid}\n{network.signal}% · {_security_label(network)}{suffix}"
 
 
-class WifiNetworkRow(BoxLayout):
-    """One Wi-Fi network entry with a Forget button and inline busy spinner."""
+class WifiNetworkRow(FloatLayout):
+    """One Wi-Fi network entry with an overlaid Forget button and busy spinner."""
 
     def __init__(
         self,
@@ -141,23 +145,26 @@ class WifiNetworkRow(BoxLayout):
             self._on_forget(self.profile)
 
     def set_busy(self, text: str):
-        """Show an inline spinner and busy label on this row."""
+        """Show an inline spinner and busy label inside this row."""
         self._busy_text = text or ""
         busy = bool(self._busy_text)
-        self.ids.spinnerBox.width = 34 if busy else 0
         self.ids.spinnerBox.opacity = 1 if busy else 0
+        self.ids.spinnerBox.disabled = not busy
         self.ids.connectSpinner.active = busy
         self._update_content()
 
     def _update_content(self):
         details = _network_details(self.network)
-        if self._busy_text:
+        busy = bool(self._busy_text)
+        if busy:
             details = f"{details} · {self._busy_text}"
         self.ids.ssidButton.text = details
-        self.ids.ssidButton.disabled = self.network.in_use or bool(self._busy_text)
-        has_profile = self.profile is not None and self._on_forget is not None
-        self.ids.forgetButton.disabled = not has_profile or bool(self._busy_text)
-        if has_profile:
+        self.ids.ssidButton.disabled = self.network.in_use or busy
+        show_forget = (
+            self.profile is not None and self._on_forget is not None and not busy
+        )
+        self.ids.forgetButton.disabled = not show_forget
+        if show_forget:
             self.ids.forgetButton.width = 100
             self.ids.forgetButton.opacity = 1
         else:
@@ -230,9 +237,10 @@ class WifiPopup(ModalView):
         self._status = status
         self._networks = networks
         self._profiles = profiles
+        known = self._known_ssids(profiles)
         for network in self._networks:
-            if network.in_use:
-                network.known = True
+            network.known = network.in_use or network.ssid in known
+        self._apply_status_to_networks(status, reorder=True)
         self._set_loading(False)
         self._render_networks()
         self.ids.statusLabel.text = self._status_text(status)
@@ -241,9 +249,49 @@ class WifiPopup(ModalView):
                 f"{self.ids.statusLabel.text} No networks found."
             ).strip()
 
+    @staticmethod
+    def _known_ssids(profiles: List[WifiProfile]) -> set:
+        known = set()
+        for profile in profiles:
+            if profile.name:
+                known.add(profile.name)
+            if profile.ssid:
+                known.add(profile.ssid)
+        return known
+
+    def _apply_status_to_networks(
+        self, status: Optional[NetworkStatus], reorder: bool = False
+    ):
+        connected = status.connected_ssid if status is not None else None
+        if connected is None:
+            for network in self._networks:
+                network.in_use = False
+        elif any(network.ssid == connected for network in self._networks):
+            for network in self._networks:
+                network.in_use = network.ssid == connected
+                if network.in_use:
+                    network.known = True
+        if reorder and connected:
+            target = next(
+                (network for network in self._networks if network.ssid == connected),
+                None,
+            )
+            if (
+                target is not None
+                and self._networks
+                and self._networks[0] is not target
+            ):
+                self._networks.remove(target)
+                self._networks.insert(0, target)
+
     def _render_networks(self):
         self._clear_network_list()
-        profile_map = {profile.name: profile for profile in self._profiles}
+        profile_map = {}
+        for profile in self._profiles:
+            if profile.ssid:
+                profile_map[profile.ssid] = profile
+            if profile.name:
+                profile_map.setdefault(profile.name, profile)
         for network in self._networks:
             row = WifiNetworkRow(
                 network=network,
@@ -260,6 +308,9 @@ class WifiPopup(ModalView):
             ):
                 row.set_busy("Forgetting...")
             self.ids.networkList.add_widget(row)
+
+    def _scroll_to_top(self, *_args):
+        self.ids.networkScroll.scroll_y = 1.0
 
     def _set_loading(self, loading: bool, message: Optional[str] = None):
         self._loading = loading
@@ -354,12 +405,8 @@ class WifiPopup(ModalView):
     def _on_connected(self, ssid: str):
         self._busy_ssid = None
         target = next((net for net in self._networks if net.ssid == ssid), None)
-        for net in self._networks:
-            net.in_use = net is target
         if target is not None:
             target.known = True
-            self._networks.remove(target)
-            self._networks.insert(0, target)
             self._status = NetworkStatus(
                 available=True,
                 connected_ssid=ssid,
@@ -372,16 +419,18 @@ class WifiPopup(ModalView):
             )
         else:
             self._status = NetworkStatus(available=True, connected_ssid=ssid)
+        self._apply_status_to_networks(self._status, reorder=True)
         self._render_networks()
         self.ids.statusLabel.text = self._status_text(self._status)
         self._update_rescan_enabled()
+        Clock.schedule_once(self._scroll_to_top, 0)
         self._refresh_status_silently(expected_ssid=ssid)
 
     def confirm_forget(self, profile: WifiProfile):
         if self._busy_ssid or self._busy_uuid:
             return
         popup = RemoveConfirmationPopup(
-            question_text=f"Forget Wi-Fi network '{profile.name}'?",
+            question_text=f"Forget Wi-Fi network '{profile.display_name}'?",
             custom_remove_button_text="Forget",
         )
         popup.bind(on_removed=lambda *_args: self.forget_profile(profile))
@@ -392,7 +441,7 @@ class WifiPopup(ModalView):
             return
         self._busy_uuid = profile.uuid
         self._mark_profile_busy(profile.uuid, "Forgetting...")
-        self.ids.statusLabel.text = f"Forgetting {profile.name}..."
+        self.ids.statusLabel.text = f"Forgetting {profile.display_name}..."
         self._update_rescan_enabled()
         threading.Thread(
             target=self._forget_worker, args=(profile,), daemon=True
@@ -411,6 +460,11 @@ class WifiPopup(ModalView):
         self._busy_uuid = None
         self._mark_profile_busy(uuid, "")
         self._update_rescan_enabled()
+        self.ids.statusLabel.text = (
+            self._status_text(self._status)
+            if self._status is not None
+            else "Not connected to Wi-Fi."
+        )
         self._popupFactory(message).open()
 
     @mainthread
@@ -419,13 +473,24 @@ class WifiPopup(ModalView):
         self._profiles = [
             saved for saved in self._profiles if saved.uuid != profile.uuid
         ]
+        names = {name for name in (profile.name, profile.ssid) if name}
+        was_connected = bool(
+            self._status is not None and self._status.connected_ssid in names
+        )
         for network in self._networks:
-            if network.ssid == profile.name or (
-                profile.ssid is not None and network.ssid == profile.ssid
-            ):
+            if network.ssid in names:
                 network.known = False
+                network.in_use = False
+        if was_connected:
+            self._status = NetworkStatus(
+                available=True,
+                wifi_enabled=(self._status.wifi_enabled if self._status else True),
+                ethernet_connected=(
+                    self._status.ethernet_connected if self._status else False
+                ),
+            )
         self._render_networks()
-        self.ids.statusLabel.text = f"Forgot {profile.name}."
+        self.ids.statusLabel.text = f"Forgot {profile.display_name}."
         self._update_rescan_enabled()
         self._refresh_status_silently()
 
@@ -457,10 +522,10 @@ class WifiPopup(ModalView):
             return
         self._status = status
         self._profiles = profiles
-        known = {profile.name for profile in profiles if profile.name}
-        known.update(profile.ssid for profile in profiles if profile.ssid)
+        known = self._known_ssids(profiles)
         for network in self._networks:
             network.known = network.in_use or network.ssid in known
+        self._apply_status_to_networks(status, reorder=True)
         self._render_networks()
         self.ids.statusLabel.text = self._status_text(status)
 
@@ -807,6 +872,7 @@ class DateTimePopup(ModalView):
         self._clock_event = None
         self._sync_event = None
         self._poll_in_flight = False
+        self._manual_mode = False
         self.ids.manualTimeInput.edit_callback = self.edit_manual_time
         Clock.schedule_once(lambda _dt: self.refresh(), 0)
 
@@ -847,16 +913,29 @@ class DateTimePopup(ModalView):
         self.ids.syncSpinnerBox.opacity = 1 if syncing else 0
         self.ids.syncSpinner.active = syncing
 
+    def _set_mode_buttons_enabled(self, enabled: bool):
+        self.ids.automaticModeButton.disabled = not enabled
+        self.ids.manualModeButton.disabled = not enabled
+        self.ids.timezoneButton.disabled = not enabled
+
+    def _set_manual_mode(self, manual: bool, available: bool = True):
+        self._manual_mode = manual
+        self.ids.automaticModeButton.is_active = not manual
+        self.ids.manualModeButton.is_active = manual
+        self.ids.automaticBox.height = 0 if manual else 28
+        self.ids.automaticBox.opacity = 0 if manual else 1
+        self.ids.manualBox.height = 42 if manual else 0
+        self.ids.manualBox.opacity = 1 if manual else 0
+        self.ids.manualTimeInput.disabled = not available or not manual
+        self.ids.manualTimeButton.disabled = not available or not manual
+
     def _apply_status(self, status: TimeStatus):
         self.ids.statusLabel.text = f"Timezone: {status.timezone}"
-        self.ids.ntpButton.text = (
-            f"Internet time (NTP): {'On' if status.ntp else 'Off'}"
-        )
-        self.ids.ntpButton.disabled = False
-        self.ids.timezoneButton.text = f"Timezone: {status.timezone}"
-        self.ids.timezoneButton.disabled = False
+        self.ids.timezoneButton.text = "Change timezone"
+        self._set_mode_buttons_enabled(True)
+        self._set_manual_mode(not status.ntp, available=True)
         if not status.ntp:
-            self._set_sync_state("Internet time is off — set clock manually", False)
+            self._set_sync_state("Manual time selected", False)
         elif status.synchronized:
             self._set_sync_state("Time synchronized with the internet", False)
         else:
@@ -864,6 +943,7 @@ class DateTimePopup(ModalView):
 
     def refresh(self):
         self._loading = True
+        self._set_mode_buttons_enabled(False)
         self.ids.statusLabel.text = "Loading time settings..."
         self._set_sync_state("Checking internet time...", True)
         threading.Thread(target=self._load_worker, daemon=True).start()
@@ -882,16 +962,14 @@ class DateTimePopup(ModalView):
         self._loading = False
         self.ids.statusLabel.text = message
         self._set_sync_state("Internet time unavailable", False)
-        self.ids.ntpButton.disabled = True
-        self.ids.timezoneButton.disabled = True
-        self.ids.manualTimeButton.disabled = True
+        self._set_mode_buttons_enabled(False)
+        self._set_manual_mode(self._manual_mode, available=False)
 
     @mainthread
     def _on_loaded(self, status: TimeStatus, zones: List[str]):
         self._status = status
         self._timezones = zones
         self._apply_status(status)
-        self.ids.manualTimeButton.disabled = False
         self.ids.manualTimeInput.text = _extract_datetime(status.local_time)
         self._loading = False
         self._update_time_label()
@@ -937,16 +1015,21 @@ class DateTimePopup(ModalView):
         self._apply_status(status)
         self._ensure_sync_poll()
 
-    def toggle_ntp(self):
-        if self._status is None:
+    def _set_ntp_mode(self, enabled: bool):
+        if self._status is None or self._loading or self._status.ntp == enabled:
             return
-        target = not self._status.ntp
         try:
-            self.timeService.set_ntp(target)
+            self.timeService.set_ntp(enabled)
         except (DeviceError, OSError) as error:
             self._popupFactory(str(error)).open()
             return
         self.refresh()
+
+    def select_automatic(self):
+        self._set_ntp_mode(True)
+
+    def select_manual(self):
+        self._set_ntp_mode(False)
 
     def choose_timezone(self):
         if not self._timezones or self._status is None:
@@ -972,6 +1055,8 @@ class DateTimePopup(ModalView):
         self.refresh()
 
     def set_manual_time(self):
+        if self._status is None or self._status.ntp:
+            return
         value = self.ids.manualTimeInput.text.strip()
         try:
             self.timeService.set_time(value)
@@ -981,6 +1066,8 @@ class DateTimePopup(ModalView):
         self.refresh()
 
     def edit_manual_time(self):
+        if self.ids.manualTimeInput.disabled:
+            return
         self._manualTimePopup = DeviceTextInputPopup(
             title="Set date & time",
             value=self.ids.manualTimeInput.text,
@@ -1097,12 +1184,16 @@ class PowerController:
 
     def _run_power_action(self, message: str, action: Callable):
         self._show_progress(message)
+        if self._beforePoweroff is not None:
+            try:
+                self._beforePoweroff()
+            except (DeviceError, OSError) as error:
+                self._on_power_failed(str(error))
+                return
         threading.Thread(target=self._power_worker, args=(action,), daemon=True).start()
 
     def _power_worker(self, action: Callable):
         try:
-            if self._beforePoweroff is not None:
-                self._beforePoweroff()
             for handler in logging.getLogger().handlers:
                 try:
                     handler.flush()

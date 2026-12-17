@@ -57,12 +57,27 @@ server) while implementing the device settings section.
   `nmcli --ask ... device wifi connect <SSID>` and feeds the password on
   stdin so it never appears in process arguments or logs.
 - Current saved profile on the production Pi is `preconfigured` (Wi-Fi, wlan0).
+  Its profile name is not the SSID, so `NetworkService.saved_profiles()` reads
+  `802-11-wireless.ssid` per profile (`nmcli -t -g 802-11-wireless.ssid
+  connection show uuid <uuid>`); the Wi-Fi popup matches saved profiles by
+  SSID as well as name, so the Forget button appears for the connected row
+  even when the profile was created outside the app.
+- Wi-Fi popup rows keep a fixed 80 px row geometry: the Forget button and the
+  connecting/forgetting spinner are overlaid inside the right edge of the row.
+  After a successful connect the list scrolls back to the top so the
+  reordered connected row is visible, and forgetting the active network clears
+  the connected state on its row immediately.
 
 ## Time and power
 
 - `timedatectl` reports timezone `Europe/Stockholm (CET)`, NTP active,
   synchronized; `RTC time: n/a` (the Pi 3B+ has no hardware clock, so offline
   manual time is lost on power loss until NTP syncs).
+- Date & time covers this with two mutually exclusive modes: **Automatic
+  (internet)** enables NTP and shows sync state, while **Manual** disables NTP
+  and shows the clock field. The app never offers the manual field while
+  automatic time is active, so setting a manual time does not fail with an
+  NTP-enabled error.
 - Unprivileged write attempts fail: `timedatectl set-ntp true` as `pi`
   returns `Interactive authentication required`. `setup_pi.sh` installs
   `/etc/polkit-1/rules.d/50-snackattack-system.rules` for

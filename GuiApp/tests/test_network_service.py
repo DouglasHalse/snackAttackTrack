@@ -256,13 +256,15 @@ def test_scan_parses_escaped_fields_and_marks_known_networks():
         stdout=("*:HomeNet:80:WPA2\n" ":Cafe\\:Guest:70:WPA2\n" ":Open Cafe:55:--\n"),
     )
     runner.on(
-        ("connection", "show"),
+        ("connection", "show", "UUID,NAME,TYPE"),
         stdout=(
             "uuid-1:HomeNet:802-11-wireless\n"
             "uuid-2:Cafe\\:Guest:802-11-wireless\n"
             "uuid-3:Wired connection 1:802-3-ethernet\n"
         ),
     )
+    runner.on(("802-11-wireless.ssid", "uuid-1"), stdout="HomeNet\n")
+    runner.on(("802-11-wireless.ssid", "uuid-2"), stdout="Cafe:Guest\n")
 
     networks = service.scan()
 
@@ -327,9 +329,10 @@ def test_scan_dedupes_ssid_keeping_strongest_signal_and_in_use():
         stdout="*:Dup:40:WPA2\n:Dup:75:WPA2\n:Other:60:WPA1\n",
     )
     runner.on(
-        ("connection", "show"),
+        ("connection", "show", "UUID,NAME,TYPE"),
         stdout="uuid-1:Dup:802-11-wireless\n",
     )
+    runner.on(("802-11-wireless.ssid", "uuid-1"), stdout="Dup\n")
 
     networks = service.scan()
 
@@ -416,27 +419,40 @@ def test_scan_command_failure_includes_detail(returncode, stderr, expected):
     assert str(excinfo.value) == expected
 
 
-def test_saved_profiles_parses_wireless_profiles_only():
+def test_saved_profiles_parses_wireless_profiles_and_ssids():
     service, runner = make_service()
     runner.on(
-        ("connection", "show"),
+        ("connection", "show", "UUID,NAME,TYPE"),
         stdout=(
             "uuid-1:HomeNet:802-11-wireless\n"
             "uuid-2:Cafe\\:Guest:802-11-wireless\n"
             "uuid-3:Wired connection 1:802-3-ethernet\n"
+            "uuid-4:preconfigured:802-11-wireless\n"
+            "uuid-5:Broken:802-11-wireless\n"
             ":NoUuid:802-11-wireless\n"
-            "uuid-4::802-11-wireless\n"
+            "uuid-6::802-11-wireless\n"
             "short-line\n"
         ),
+    )
+    runner.on(("802-11-wireless.ssid", "uuid-1"), stdout="HomeNet\n")
+    runner.on(("802-11-wireless.ssid", "uuid-2"), stdout="Cafe:Guest\n")
+    runner.on(("802-11-wireless.ssid", "uuid-4"), stdout="DoggesWifiSlow\n")
+    runner.on(
+        ("802-11-wireless.ssid", "uuid-5"),
+        stderr="Error: no such field",
+        returncode=1,
     )
 
     profiles = service.saved_profiles()
 
     assert profiles == [
-        WifiProfile(uuid="uuid-1", name="HomeNet"),
-        WifiProfile(uuid="uuid-2", name="Cafe:Guest"),
+        WifiProfile(uuid="uuid-1", name="HomeNet", ssid="HomeNet"),
+        WifiProfile(uuid="uuid-2", name="Cafe:Guest", ssid="Cafe:Guest"),
+        WifiProfile(uuid="uuid-4", name="preconfigured", ssid="DoggesWifiSlow"),
+        WifiProfile(uuid="uuid-5", name="Broken", ssid=None),
     ]
-    assert profiles[0].ssid is None
+    assert profiles[2].display_name == "DoggesWifiSlow"
+    assert profiles[3].display_name == "Broken"
     assert runner.calls[0].args == (
         "nmcli",
         "-t",
@@ -444,6 +460,16 @@ def test_saved_profiles_parses_wireless_profiles_only():
         "UUID,NAME,TYPE",
         "connection",
         "show",
+    )
+    assert runner.calls[1].args == (
+        "nmcli",
+        "-t",
+        "-g",
+        "802-11-wireless.ssid",
+        "connection",
+        "show",
+        "uuid",
+        "uuid-1",
     )
 
 
@@ -456,7 +482,11 @@ def test_saved_profiles_returns_empty_when_unavailable():
 
 def test_saved_profiles_returns_empty_on_command_failure():
     service, runner = make_service()
-    runner.on(("connection", "show"), stderr="Error: failed", returncode=1)
+    runner.on(
+        ("connection", "show", "UUID,NAME,TYPE"),
+        stderr="Error: failed",
+        returncode=1,
+    )
 
     assert not service.saved_profiles()
 

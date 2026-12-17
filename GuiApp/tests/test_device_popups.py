@@ -63,6 +63,8 @@ class _FakeNetworkService:
         self.connect_gate = None
         self.status_gate = None
         self.profiles = [WifiProfile(uuid="uuid-cafe", name="Cafe")]
+        self.connected_ssid = "HomeNet"
+        self.extra_networks = []
 
     def available(self):
         return self.available_result
@@ -70,9 +72,16 @@ class _FakeNetworkService:
     def status(self):
         if self.status_gate is not None:
             self.status_gate.wait(timeout=2)
+        if self.connected_ssid is None:
+            return NetworkStatus(
+                available=True,
+                signal=None,
+                ipv4=None,
+                wifi_enabled=True,
+            )
         return NetworkStatus(
             available=True,
-            connected_ssid="HomeNet",
+            connected_ssid=self.connected_ssid,
             signal=82,
             ipv4="192.168.0.83",
             wifi_enabled=True,
@@ -83,10 +92,16 @@ class _FakeNetworkService:
         if self.scan_gate is not None:
             self.scan_gate.wait(timeout=2)
         return [
-            WifiNetwork("HomeNet", 82, "WPA2", in_use=True, known=False),
+            WifiNetwork(
+                "HomeNet",
+                82,
+                "WPA2",
+                in_use=self.connected_ssid == "HomeNet",
+                known=False,
+            ),
             WifiNetwork("Cafe", 65, "WPA2", known=True),
             WifiNetwork("Guest", 40, "", known=False),
-        ]
+        ] + list(self.extra_networks)
 
     def saved_profiles(self):
         return list(self.profiles)
@@ -100,7 +115,13 @@ class _FakeNetworkService:
 
     def forget(self, uuid):
         self.forgotten.append(uuid)
+        removed = next((p for p in self.profiles if p.uuid == uuid), None)
         self.profiles = [p for p in self.profiles if p.uuid != uuid]
+        if removed is not None and self.connected_ssid in (
+            removed.name,
+            removed.ssid,
+        ):
+            self.connected_ssid = None
 
 
 class _FakeTimeService:
@@ -485,16 +506,36 @@ async def test_datetime_popup_loads_and_changes_settings(kivy_app):
     popup.open()
     await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
     try:
-        assert popup.ids.ntpButton.text == "Internet time (NTP): On"
+        assert popup.ids.automaticModeButton.is_active is True
+        assert popup.ids.manualModeButton.is_active is False
+        assert popup.ids.automaticBox.height == 28
+        assert popup.ids.automaticBox.opacity == 1
+        assert popup.ids.manualBox.height == 0
+        assert popup.ids.manualBox.opacity == 0
+        assert popup.ids.manualTimeInput.disabled is True
+        assert popup.ids.manualTimeButton.disabled is True
         assert popup.ids.statusLabel.text == "Timezone: Europe/Stockholm"
         assert popup.ids.syncLabel.text == "Time synchronized with the internet"
         assert popup.ids.syncSpinner.active is False
-        assert popup.ids.timezoneButton.text == "Timezone: Europe/Stockholm"
+        assert popup.ids.timezoneButton.text == "Change timezone"
         assert popup.ids.timeLabel.text == "Thu 2026-12-17 12:58:59 CET"
         assert popup.ids.manualTimeInput.text == "2026-12-17 12:58:59"
 
-        popup.toggle_ntp()
-        assert service.ntp_calls == [False]
+        popup.ids.manualTimeInput.text = "2026-12-17 13:00:00"
+        popup.set_manual_time()
+        assert not service.time_calls
+
+        popup.select_manual()
+        await wait_for(lambda: service.ntp_calls == [False])
+        await wait_for(lambda: popup.ids.manualModeButton.is_active is True)
+        assert popup.ids.manualModeButton.is_active is True
+        assert popup.ids.automaticModeButton.is_active is False
+        assert popup.ids.manualBox.height == 42
+        assert popup.ids.manualBox.opacity == 1
+        assert popup.ids.automaticBox.height == 0
+        assert popup.ids.manualTimeInput.disabled is False
+        assert popup.ids.manualTimeButton.disabled is False
+        assert popup.ids.syncSpinner.active is False
 
         popup.set_timezone("Europe/London")
         assert service.timezone_calls == ["Europe/London"]
@@ -502,6 +543,13 @@ async def test_datetime_popup_loads_and_changes_settings(kivy_app):
         popup.ids.manualTimeInput.text = "2026-12-17 13:00:00"
         popup.set_manual_time()
         assert service.time_calls == ["2026-12-17 13:00:00"]
+        await wait_for(lambda: popup.ids.automaticModeButton.disabled is False)
+
+        popup.select_automatic()
+        await wait_for(lambda: service.ntp_calls == [False, True])
+        await wait_for(lambda: popup.ids.automaticModeButton.is_active is True)
+        assert popup.ids.manualBox.height == 0
+        assert popup.ids.manualTimeInput.disabled is True
         assert not popups
     finally:
         if popup in Window.children:
@@ -543,10 +591,23 @@ async def test_datetime_popup_shows_internet_time_off(kivy_app):
     popup.open()
     await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
     try:
-        assert popup.ids.ntpButton.text == "Internet time (NTP): Off"
-        assert popup.ids.syncLabel.text == "Internet time is off — set clock manually"
+        assert popup.ids.manualModeButton.is_active is True
+        assert popup.ids.automaticModeButton.is_active is False
+        assert popup.ids.automaticBox.height == 0
+        assert popup.ids.automaticBox.opacity == 0
+        assert popup.ids.manualBox.height == 42
+        assert popup.ids.manualBox.opacity == 1
+        assert popup.ids.manualTimeInput.disabled is False
+        assert popup.ids.manualTimeButton.disabled is False
+        assert popup.ids.syncLabel.text == "Manual time selected"
         assert popup.ids.syncSpinner.active is False
         assert popup.ids.syncSpinnerBox.width == 0
+
+        popup.select_automatic()
+        await wait_for(lambda: service.ntp_calls == [True])
+        await wait_for(lambda: popup.ids.automaticModeButton.is_active is True)
+        assert popup.ids.manualBox.height == 0
+        assert popup.ids.manualTimeInput.disabled is True
     finally:
         if popup in Window.children:
             popup.close()
@@ -605,6 +666,7 @@ async def test_datetime_popup_opens_searchable_timezone_picker(kivy_app):
 @pytest.mark.asyncio
 async def test_datetime_popup_manual_time_field_opens_keyboard(kivy_app):
     service = _FakeTimeService()
+    service.ntp = False
     popup = DateTimePopup(timeService=service)
     popup.open()
     await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
@@ -752,6 +814,8 @@ async def test_datetime_popup_shows_errors(kivy_app):
     popup.open()
     await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
     try:
+        popup.select_manual()
+        await wait_for(lambda: popup.ids.manualTimeInput.disabled is False)
         popup.ids.manualTimeInput.text = "bad time"
         popup.set_manual_time()
         assert len(popups) == 1
@@ -774,8 +838,10 @@ async def test_datetime_popup_unavailable_does_not_crash(kivy_app):
     popup.open()
     await wait_for(lambda: "not available" in popup.ids.statusLabel.text)
     try:
-        assert popup.ids.ntpButton.disabled is True
+        assert popup.ids.automaticModeButton.disabled is True
+        assert popup.ids.manualModeButton.disabled is True
         assert popup.ids.timezoneButton.disabled is True
+        assert popup.ids.manualTimeInput.disabled is True
         assert popup.ids.manualTimeButton.disabled is True
         assert popup.ids.syncLabel.text == "Internet time unavailable"
         assert popup.ids.syncSpinner.active is False
@@ -808,13 +874,18 @@ async def test_power_controller_confirms_and_reboots(kivy_app):
     progress = []
     popups = []
     before = []
+    before_threads = []
+    main_thread = threading.current_thread()
     controller = PowerController(
         powerService=service,
         popupFactory=lambda *args, **kwargs: popups.append(_FakePopup(*args, **kwargs))
         or popups[-1],
         progressFactory=lambda **kwargs: progress.append(_FakeProgress(**kwargs))
         or progress[-1],
-        beforePoweroff=lambda: before.append(True),
+        beforePoweroff=lambda: (
+            before.append(True),
+            before_threads.append(threading.current_thread()),
+        ),
     )
     confirmation = None
     controller.reboot()
@@ -833,6 +904,7 @@ async def test_power_controller_confirms_and_reboots(kivy_app):
         confirmation.remove_button_pressed()
         await wait_for(lambda: service.calls == ["reboot"])
         assert before == [True]
+        assert before_threads == [main_thread]
         assert progress and progress[0].message.startswith("Rebooting device")
         await wait_for(lambda: confirmation not in Window.children)
     finally:
