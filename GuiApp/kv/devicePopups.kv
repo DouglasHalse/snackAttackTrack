@@ -17,8 +17,10 @@
 <WifiEntryButton>:
     background_normal: ''
     background_down: ''
+    background_disabled_normal: ''
     background_color: app.colors["button"]
     color: 0, 0, 0, 1
+    disabled_color: 0, 0, 0, 1
     font_size: 20
     halign: 'left'
     valign: 'middle'
@@ -31,10 +33,21 @@
     color: 1, 1, 1, 1
     font_size: 18
 
+<LoadingSpinner>:
+    size_hint: None, None
+    size: 30, 30
+
 <WifiNetworkRow>:
     size_hint_y: None
     height: 80
     spacing: 8
+    AnchorLayout:
+        id: spinnerBox
+        size_hint_x: None
+        width: 0
+        opacity: 0
+        LoadingSpinner:
+            id: connectSpinner
     WifiEntryButton:
         id: ssidButton
         size_hint_x: 1
@@ -107,18 +120,36 @@
         Label:
             text: "Wi-Fi"
             size_hint_y: None
-            height: 34
+            height: 32
             bold: True
             font_size: 26
         Label:
             id: statusLabel
             text: "Looking for Wi-Fi networks..."
             size_hint_y: None
-            height: 44
+            height: 40
             font_size: 19
             text_size: self.size
             halign: 'center'
             valign: 'middle'
+        BoxLayout:
+            id: loadingBox
+            orientation: 'horizontal'
+            size_hint_y: None
+            height: 64
+            spacing: 8
+            AnchorLayout:
+                size_hint_x: None
+                width: 46
+                LoadingSpinner:
+                    id: loadingSpinner
+            Label:
+                id: loadingLabel
+                text: "Looking for Wi-Fi networks..."
+                font_size: 19
+                text_size: self.size
+                halign: 'left'
+                valign: 'middle'
         ScrollView:
             do_scroll_x: False
             GridLayout:
@@ -130,7 +161,7 @@
         GridLayout:
             rows: 1
             size_hint_y: None
-            height: 52
+            height: 48
             spacing: 10
             DevicePopupButton:
                 id: rescanButton
