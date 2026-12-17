@@ -254,7 +254,7 @@ if [ "$MODE" = "docker" ]; then
         --name "snackattack-pi-gen-build-$$" \
         --volume "${VOLUME_NAME}:/pi-work" \
         "$PIGEN_IMAGE" \
-        bash -e -o pipefail -c 'printf "#!/bin/sh\nexit 0\n" > /usr/local/sbin/sync && chmod +x /usr/local/sbin/sync && (mount binfmt_misc -t binfmt_misc /proc/sys/fs/binfmt_misc || true) && dpkg-reconfigure qemu-user-static && touch /pi-gen/stage2/SKIP_IMAGES && cd /pi-gen && ./build.sh -c /pi-work/config'; then
+        bash -e -o pipefail -c 'printf "#!/bin/sh\nexit 0\n" > /usr/local/sbin/sync && chmod +x /usr/local/sbin/sync && cp /usr/local/sbin/sync /usr/bin/sync && (mount binfmt_misc -t binfmt_misc /proc/sys/fs/binfmt_misc || true) && dpkg-reconfigure qemu-user-static && touch /pi-gen/stage2/SKIP_IMAGES && cd /pi-gen && ./build.sh -c /pi-work/config'; then
         BUILD_OK=1
     fi
     if [ "$BUILD_OK" -eq 1 ]; then
