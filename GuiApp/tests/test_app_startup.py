@@ -29,10 +29,11 @@ class TestKeyboardShortcuts:
 
     @pytest.mark.asyncio
     async def test_f10_toggles_window_size(self, app_with_nothing):
-        """F10 should switch 1280x800 -> 800x480 and back."""
+        """F10 should switch 1280x800 -> compact native size and back."""
         from kivy.core.window import Window
 
         app = app_with_nothing
+        compact_size = app.compact_size
         original_size = Window.size
         try:
             Window.size = (1280, 800)
@@ -43,8 +44,8 @@ class TestKeyboardShortcuts:
 
             assert app._on_keyboard_down(None, 291, None, None, None) is True
             await wait_for(
-                lambda: Window.size == (800, 480),
-                message="F10 did not shrink the window to 800x480",
+                lambda: Window.size == compact_size,
+                message=f"F10 did not shrink the window to {compact_size}",
             )
 
             assert app._on_keyboard_down(None, 291, None, None, None) is True
@@ -268,6 +269,9 @@ class TestMain:
             factory = mock.MagicMock(return_value=app_instance)
             monkeypatch.setattr(main_module, "snackAttackTrackApp", factory)
             monkeypatch.setattr(main_module, "Window", window)
+            monkeypatch.setattr(
+                main_module, "resolve_display_size", lambda _profile=None: (800, 480)
+            )
             device_settings = mock.MagicMock()
             values = {
                 "display_rotation": display_rotation,
