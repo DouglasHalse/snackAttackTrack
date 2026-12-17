@@ -101,6 +101,12 @@ Add the line:
 @reboot /home/pi/snackAttackTrack/run.sh
 ```
 
+#### Build a prebuilt Raspberry Pi image locally
+
+Run `bash scripts/build_pi_image.sh --work-dir D:/snackattack-pi-build`.
+See [`docs/pi-image-build.md`](docs/pi-image-build.md) for prerequisites, options and
+the on-device smoke checklist.
+
 #### Device settings
 
 System Settings has **Device** rows for screen orientation (0°/90°/180°/270° with a four-corner touch test), screen brightness, network (Ethernet and Wi-Fi), date & time and system info, plus **Power** rows to restart the app, reboot or shut down the device. Hardware settings are stored in an untracked `device_settings.json` in the repo root and are not included in store backups. The window size comes from the display's native resolution (DRM/framebuffer detection, or `width`/`height` in an optional `panel_profile.json`; see [`docs/panel_profile.example.json`](docs/panel_profile.example.json)). Brightness, touch provider/calibration and other panel capabilities adapt to the installed hardware; see [`docs/pi-device-settings.md`](docs/pi-device-settings.md) for the verified Raspberry Pi details and polkit/udev rules installed by `setup_pi.sh`.
