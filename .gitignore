@@ -35,6 +35,10 @@ coverage.xml
 # Local git worktrees
 .worktrees/
 
+# Raspberry Pi image build output and workspace
+dist/
+.pi-image-build/
+
 # Negations last
 !.vscode/settings.json
 !.vscode/tasks.json

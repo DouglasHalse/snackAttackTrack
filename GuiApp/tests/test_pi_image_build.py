@@ -266,3 +266,109 @@ def test_cleanup_stage_purges_build_tools_and_caches():
         "__pycache__",
     ):
         assert token in text
+
+
+def test_build_script_syntax_and_help():
+    assert BUILD_SCRIPT.is_file()
+    syntax = _run_bash("-n", BUILD_SCRIPT)
+    assert syntax.returncode == 0, syntax.stderr
+    result = _run_bash(BUILD_SCRIPT, "--help")
+    assert result.returncode == 0
+    assert "--dry-run" in result.stdout
+    assert "--work-dir" in result.stdout
+
+
+def test_dry_run_stages_current_checkout_and_config(tmp_path):
+    work = tmp_path / "work"
+    out = tmp_path / "out"
+    result = _run_bash(
+        BUILD_SCRIPT,
+        "--dry-run",
+        "--mode",
+        "docker",
+        "--name",
+        "test-image",
+        "--work-dir",
+        work.as_posix(),
+        "--output-dir",
+        out.as_posix(),
+    )
+    assert result.returncode == 0, result.stderr
+    stage = work / "stage-snackattack"
+    app = stage / "01-app" / "app"
+    assert (app / "GuiApp" / "main.py").is_file()
+    assert (app / "GuiApp" / "version.py").is_file()
+    assert (app / "requirements-raspberry-pi.txt").is_file()
+    assert _is_executable(app / "run.sh")
+    assert not (app / "GuiApp" / "tests").exists()
+    assert not (app / "venv").exists()
+    assert not (app / ".git").exists()
+    for forbidden in (
+        "database.db",
+        "settings.json",
+        "device_settings.json",
+        "logs",
+        "qr.png",
+    ):
+        assert not (app / forbidden).exists()
+    meta = (stage / "01-app" / "source-meta.txt").read_text(encoding="utf-8")
+    assert "image_name=test-image" in meta
+    assert "git_commit=" in meta
+    config = (work / "config").read_text(encoding="utf-8")
+    for expected in (
+        'IMG_NAME="test-image"',
+        'IMG_FILENAME="test-image"',
+        'ARCHIVE_FILENAME="test-image"',
+        'STAGE_LIST="stage0 stage1 stage2 /work/stage-snackattack"',
+        'WORK_DIR="/work/work/test-image"',
+        'DEPLOY_DIR="/work/deploy"',
+        'TARGET_HOSTNAME="snackattack"',
+        'TIMEZONE_DEFAULT="Europe/Stockholm"',
+        'WPA_COUNTRY="SE"',
+        'FIRST_USER_NAME="pi"',
+        'DISABLE_FIRST_BOOT_USER_RENAME="1"',
+        'ENABLE_SSH="1"',
+        'DEPLOY_COMPRESSION="xz"',
+    ):
+        assert expected in config
+    assert "MODE=docker" in result.stdout
+    assert f"STAGE_DIR={stage.as_posix()}" in result.stdout
+    assert f"CONFIG={(work / 'config').as_posix()}" in result.stdout
+    assert f"OUTPUT_DIR={out.as_posix()}" in result.stdout
+
+
+def test_dry_run_rejects_invalid_name(tmp_path):
+    result = _run_bash(
+        BUILD_SCRIPT,
+        "--dry-run",
+        "--mode",
+        "docker",
+        "--name",
+        "bad name",
+        "--work-dir",
+        (tmp_path / "work").as_posix(),
+        "--output-dir",
+        (tmp_path / "out").as_posix(),
+    )
+    assert result.returncode != 0
+    assert "invalid --name" in result.stderr
+
+
+def test_dry_run_default_name_is_local_snapshot(tmp_path):
+    work = tmp_path / "work"
+    result = _run_bash(
+        BUILD_SCRIPT,
+        "--dry-run",
+        "--mode",
+        "docker",
+        "--work-dir",
+        work.as_posix(),
+        "--output-dir",
+        (tmp_path / "out").as_posix(),
+    )
+    assert result.returncode == 0, result.stderr
+    config = (work / "config").read_text(encoding="utf-8")
+    name_line = next(
+        line for line in config.splitlines() if line.startswith("IMG_NAME=")
+    )
+    assert name_line.startswith('IMG_NAME="snackattack-local-')
