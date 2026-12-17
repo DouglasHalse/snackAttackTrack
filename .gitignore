@@ -15,6 +15,7 @@ venv/
 .venv/
 database.db
 settings.json
+device_settings.json
 
 # Generated qr code
 qr.png
