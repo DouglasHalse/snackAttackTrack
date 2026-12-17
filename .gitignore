@@ -30,6 +30,9 @@ perf-results/
 htmlcov/
 coverage.xml
 
+# Local git worktrees
+.worktrees/
+
 # Negations last
 !.vscode/settings.json
 !.vscode/tasks.json
