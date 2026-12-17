@@ -2,6 +2,7 @@
 
 # pylint: disable=redefined-outer-name,protected-access
 
+import shutil
 import sqlite3
 import threading
 from datetime import datetime
@@ -108,9 +109,55 @@ async def test_backup_writes_archive_to_usb_drive(
     assert "Backup saved to:" in message
     assert "0 users, 0 snacks, 0 transactions" in message
     assert "You can remove it now." in message
-    assert unmounts == [str(drive)]
+    assert unmounts == [str(drive), str(drive)]
     assert screen._backupRestoreBusy is False
     assert screen._backupRow.ids.button.disabled is False
+    await dismiss_popup(popup)
+
+
+@pytest.mark.asyncio
+async def test_backup_error_when_archive_missing_after_remount(
+    app_with_nothing, tmp_path, monkeypatch
+):
+    screen = settings_screen(app_with_nothing)
+    drive = tmp_path / "usb"
+    drive.mkdir()
+    make_log_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(USBManager, "detect_drives", lambda: [str(drive)])
+
+    def lose_archive(_target):
+        shutil.rmtree(drive / BACKUP_DIR_NAME, ignore_errors=True)
+        return True
+
+    monkeypatch.setattr(USBManager, "unmount_drive", lose_archive)
+    await wait_for(lambda: screen._backupRow is not None)
+
+    screen._backupRow.ids.button.dispatch("on_release")
+
+    popup = await wait_popup(ErrorMessagePopup, "error popup did not open")
+    assert "not found on the USB stick" in popup.ids.errorMessagePopupLabel.text
+    assert "Backup saved to:" not in popup.ids.errorMessagePopupLabel.text
+    assert screen._backupRestoreBusy is False
+    await dismiss_popup(popup)
+
+
+@pytest.mark.asyncio
+async def test_backup_error_when_unmount_fails(app_with_nothing, tmp_path, monkeypatch):
+    screen = settings_screen(app_with_nothing)
+    drive = tmp_path / "usb"
+    drive.mkdir()
+    make_log_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(USBManager, "detect_drives", lambda: [str(drive)])
+    monkeypatch.setattr(USBManager, "unmount_drive", lambda _target: False)
+    await wait_for(lambda: screen._backupRow is not None)
+
+    screen._backupRow.ids.button.dispatch("on_release")
+
+    popup = await wait_popup(ErrorMessagePopup, "error popup did not open")
+    assert "Could not finish writing to the USB stick." in (
+        popup.ids.errorMessagePopupLabel.text
+    )
+    assert screen._backupRestoreBusy is False
     await dismiss_popup(popup)
 
 
