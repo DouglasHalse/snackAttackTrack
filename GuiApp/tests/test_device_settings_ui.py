@@ -7,12 +7,18 @@ from types import SimpleNamespace
 import pytest
 from kivy.core.window import Window
 
+from device import touch as touch_module
 from device.errors import DeviceError
+from device.network import NetworkStatus
+from device.panel import PanelProfile
+from device.system import TimeStatus
 from device_settings import DeviceSettings
 from tests.helpers import wait_for
 from widgets.deviceSettingsSection import (
     BrightnessRow,
     OrientationPickerPopup,
+    TouchCalibrationArea,
+    TouchCalibrationPopup,
     TouchTestArea,
     TouchTestPopup,
     create_device_settings_section,
@@ -23,15 +29,61 @@ from widgets.popups.devicePopups import WifiPopup
 
 
 class _FakeDisplayService:
-    def __init__(self, error=None):
+    def __init__(self, error=None, available=True):
         self.error = error
+        self.available_result = available
         self.percentages = []
+
+    def available(self):
+        return self.available_result
 
     def set_brightness_percent(self, percent):
         if self.error is not None:
             raise self.error
         self.percentages.append(int(percent))
         return int(percent)
+
+
+class _FakeNetworkService:
+    def __init__(self, available=True):
+        self.available_result = available
+
+    def available(self):
+        return self.available_result
+
+    def status(self):
+        return NetworkStatus(
+            available=True,
+            connected_ssid="HomeNet",
+            signal=80,
+            ipv4="192.168.0.83",
+            wifi_enabled=True,
+        )
+
+    def scan(self, rescan=True, timeout=20):
+        return []
+
+    def saved_profiles(self):
+        return []
+
+
+class _FakeTimeService:
+    def __init__(self, available=True):
+        self.available_result = available
+
+    def available(self):
+        return self.available_result
+
+    def status(self):
+        return TimeStatus(
+            timezone="Europe/Stockholm",
+            ntp=True,
+            synchronized=True,
+            local_time="Thu 2026-12-17 12:58:59 CET",
+        )
+
+    def list_timezones(self):
+        return ["Europe/Stockholm"]
 
 
 class _FakePopup:
@@ -154,6 +206,81 @@ def test_touch_test_area_rejects_missed_tap(kivy_app):
     assert results == [(False, "Touch test failed: the tap missed the target.")]
 
 
+def test_touch_calibration_area_computes_affine_matrix(kivy_app):
+    area = TouchCalibrationArea(size=(800, 480), rotation=180)
+    results = []
+    area.bind(
+        on_finished=lambda _area, passed, message, calibration: results.append(
+            (passed, message, calibration)
+        )
+    )
+    area.start()
+    for target_x, target_y in area._targets:
+        area.handle_tap(target_x, target_y)
+    assert len(results) == 1
+    passed, message, calibration = results[0]
+    assert passed is True
+    assert message == "Touch calibration saved."
+    assert calibration["rotation"] == 180
+    assert calibration["a"] == pytest.approx(1.0)
+    assert calibration["e"] == pytest.approx(1.0)
+    assert calibration["c"] == pytest.approx(0.0)
+    assert calibration["f"] == pytest.approx(0.0)
+
+
+def test_touch_calibration_area_rejects_degenerate_taps(kivy_app):
+    area = TouchCalibrationArea(size=(800, 480), rotation=0)
+    results = []
+    area.bind(
+        on_finished=lambda _area, passed, message, calibration: results.append(
+            (passed, calibration)
+        )
+    )
+    area.start()
+    for _ in range(4):
+        area.handle_tap(400, 240)
+    assert results[0][0] is False
+    assert results[0][1] is None
+
+
+@pytest.mark.asyncio
+async def test_touch_calibration_popup_saves_and_applies(tmp_path, kivy_app):
+    settings = DeviceSettings(str(tmp_path / "device_settings.json"))
+    results = []
+    popup = TouchCalibrationPopup(
+        deviceSettings=settings,
+        rotation=0,
+        on_result=lambda passed, message: results.append((passed, message)),
+    )
+    popup.open()
+    try:
+        await wait_for(lambda: len(popup.ids.calibrationArea._targets) == 4)
+        area = popup.ids.calibrationArea
+        for target_x, target_y in area._targets:
+            area.handle_tap(target_x, target_y)
+        await wait_for(lambda: len(results) == 1)
+        assert results[0][0] is True
+        saved = DeviceSettings(str(tmp_path / "device_settings.json")).get(
+            "touch_calibration"
+        )
+        assert saved is not None
+        assert touch_module.get_touch_calibration() == saved
+    finally:
+        touch_module.set_touch_calibration(None)
+        if popup in Window.children:
+            popup.dismiss(animation=False, force=True)
+
+
+def test_orientation_picker_disables_touch_test_without_touch(kivy_app):
+    popup = OrientationPickerPopup(current=180, touchAvailable=False)
+    try:
+        assert popup.ids.testTouchButton.disabled is True
+        assert popup.ids.testTouchButton.opacity == pytest.approx(0.4)
+    finally:
+        if popup in Window.children:
+            popup.dismiss(animation=False, force=True)
+
+
 @pytest.mark.asyncio
 async def test_touch_test_popup_completes_and_reports(kivy_app):
     results = []
@@ -211,6 +338,8 @@ def test_device_section_includes_brightness_and_orientation(tmp_path, kivy_app):
         kivy_app.screenManager.settingsManager,
         deviceSettings=settings,
         displayService=display,
+        networkService=_FakeNetworkService(),
+        timeService=_FakeTimeService(),
         popupFactory=_FakePopup,
     )
     assert section.ids.sectionNameLabel.text == "Device"
@@ -221,6 +350,36 @@ def test_device_section_includes_brightness_and_orientation(tmp_path, kivy_app):
     assert section.deviceRows["wifi"].optionName == "Wi-Fi"
     assert section.deviceRows["date_time"].optionName == "Date & time"
     assert section.deviceRows["system_info"].optionName == "System info"
+
+
+def test_device_section_hides_unavailable_capabilities(tmp_path, kivy_app):
+    settings = DeviceSettings(str(tmp_path / "device_settings.json"))
+    section = create_device_settings_section(
+        kivy_app.screenManager.settingsManager,
+        deviceSettings=settings,
+        displayService=_FakeDisplayService(available=False),
+        networkService=_FakeNetworkService(available=False),
+        timeService=_FakeTimeService(available=False),
+        popupFactory=_FakePopup,
+    )
+    assert set(section.deviceRows) == {"orientation", "system_info"}
+
+
+def test_device_section_shows_touch_calibration_for_resistive_panel(tmp_path, kivy_app):
+    settings = DeviceSettings(
+        str(tmp_path / "device_settings.json"),
+        panelProfile=PanelProfile(touch_type="resistive"),
+    )
+    section = create_device_settings_section(
+        kivy_app.screenManager.settingsManager,
+        deviceSettings=settings,
+        displayService=_FakeDisplayService(),
+        networkService=_FakeNetworkService(),
+        timeService=_FakeTimeService(),
+        popupFactory=_FakePopup,
+    )
+    assert "touch_calibration" in section.deviceRows
+    assert section.deviceRows["touch_calibration"].optionName == "Touch calibration"
 
 
 @pytest.mark.asyncio
@@ -272,17 +431,46 @@ def test_power_section_builds_all_rows(tmp_path, kivy_app):
     assert section.powerRows["reboot"].ids.button.text == "Reboot"
 
 
-@pytest.mark.asyncio
-async def test_wifi_row_opens_popup(tmp_path, kivy_app):
-    class _UnavailableNetworkService:
+def test_power_section_hides_reboot_and_shutdown_when_unavailable(tmp_path, kivy_app):
+    class _UnavailablePowerService:
         def available(self):
             return False
 
+        def reboot(self):
+            pass
+
+        def poweroff(self):
+            pass
+
+    section = create_power_settings_section(
+        kivy_app.screenManager.settingsManager,
+        powerService=_UnavailablePowerService(),
+        popupFactory=_FakePopup,
+    )
+    assert list(section.powerRows) == ["restart"]
+
+
+@pytest.mark.asyncio
+async def test_unavailable_wifi_row_is_hidden(tmp_path, kivy_app):
     section = create_device_settings_section(
         kivy_app.screenManager.settingsManager,
         deviceSettings=DeviceSettings(str(tmp_path / "device_settings.json")),
         displayService=_FakeDisplayService(),
-        networkService=_UnavailableNetworkService(),
+        networkService=_FakeNetworkService(available=False),
+        timeService=_FakeTimeService(),
+        popupFactory=_FakePopup,
+    )
+    assert "wifi" not in section.deviceRows
+
+
+@pytest.mark.asyncio
+async def test_wifi_row_opens_popup(tmp_path, kivy_app):
+    section = create_device_settings_section(
+        kivy_app.screenManager.settingsManager,
+        deviceSettings=DeviceSettings(str(tmp_path / "device_settings.json")),
+        displayService=_FakeDisplayService(),
+        networkService=_FakeNetworkService(),
+        timeService=_FakeTimeService(),
         popupFactory=_FakePopup,
     )
     popup = None
@@ -293,10 +481,7 @@ async def test_wifi_row_opens_popup(tmp_path, kivy_app):
             message="wifi popup did not open",
         )
         popup = next(child for child in Window.children if isinstance(child, WifiPopup))
-        await wait_for(
-            lambda: "not available" in popup.ids.statusLabel.text,
-            message="wifi unavailable status was not shown",
-        )
+        await wait_for(lambda: "Connected to HomeNet" in popup.ids.statusLabel.text)
     finally:
         if popup is not None and popup in Window.children:
             popup.close()

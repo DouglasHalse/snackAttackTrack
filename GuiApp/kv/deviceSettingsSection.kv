@@ -108,6 +108,7 @@
             size_hint_y: None
             height: 60
             OrientationActionButton:
+                id: testTouchButton
                 text: "Test touch"
                 on_release: root.test_touch()
             OrientationActionButton:
@@ -126,6 +127,46 @@
         Ellipse:
             pos: self.target_x - self.radius, self.target_y - self.radius
             size: self.radius * 2, self.radius * 2
+
+<TouchCalibrationArea>:
+    canvas:
+        Color:
+            rgba: app.colors["background"]
+        Rectangle:
+            pos: self.pos
+            size: self.size
+        Color:
+            rgba: app.colors["red_button"]
+        Ellipse:
+            pos: self.target_x - self.radius, self.target_y - self.radius
+            size: self.radius * 2, self.radius * 2
+
+<TouchCalibrationPopup>:
+    size_hint: (1, 1)
+    auto_dismiss: False
+    background_color: 0, 0, 0, 0
+    FloatLayout:
+        TouchCalibrationArea:
+            id: calibrationArea
+            size_hint: (1, 1)
+            pos_hint: {"x": 0, "y": 0}
+        Label:
+            id: instructionLabel
+            text: calibrationArea.progress_text
+            size_hint: (1, None)
+            height: 50
+            pos_hint: {"top": 0.98}
+            bold: True
+            font_size: 28
+            color: 0, 0, 0, 1
+        OrientationActionButton:
+            id: cancelButton
+            text: "Cancel"
+            size_hint: (None, None)
+            width: self.parent.width / 5
+            height: self.width / 3
+            pos_hint: {"right": 0.97, "top": 0.97}
+            on_release: root.cancel()
 
 <TouchTestPopup>:
     size_hint: (1, 1)

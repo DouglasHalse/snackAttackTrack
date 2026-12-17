@@ -6,7 +6,14 @@ import os
 from logger import get_logger, setup_logging
 from app_types import LogLevel
 from database import DatabaseConnector
-from device.display import mtdev_provider_config
+from device.display import (
+    create_display_service,
+    register_software_brightness_callback,
+    touch_provider_config,
+)
+from device.errors import DeviceError
+from device.panel import PanelProfile, resolve_display_size
+from device.touch import set_touch_calibration
 from device_settings import DeviceSettings
 
 # -- Kivy config MUST be set before any other Kivy imports --
@@ -14,23 +21,31 @@ from device_settings import DeviceSettings
 from kivy.config import Config
 
 _DEVICE_SETTINGS = DeviceSettings()
+_PANEL_PROFILE = _DEVICE_SETTINGS.panelProfile
 
 Config.set("input", "mouse", "mouse")
 # Disable the generic %(name)s probe — on Raspberry Pi this creates
 # probesysfs,provider=hidinput in config.ini which duplicates the
-# specific mtdev and hidinput providers configured below, generating
-# two touch events per tap.
+# specific touch provider configured below, generating two touch events per tap.
 Config.set("input", "%(name)s", "")
-Config.set(
-    "input",
+for _LEGACY_TOUCH_KEY in (
     "mtdev_%(name)s",
-    mtdev_provider_config(
-        rotation=_DEVICE_SETTINGS.get("touch_rotation"),
-        invert_x=_DEVICE_SETTINGS.get("touch_invert_x"),
-        invert_y=_DEVICE_SETTINGS.get("touch_invert_y"),
-    ),
+    "hid_%(name)s",
+    "touch",
+    "touch_%(name)s",
+):
+    if Config.has_option("input", _LEGACY_TOUCH_KEY):
+        Config.remove_option("input", _LEGACY_TOUCH_KEY)
+_TOUCH_CONFIG = touch_provider_config(
+    provider=_PANEL_PROFILE.touch_provider,
+    rotation=_DEVICE_SETTINGS.get("touch_rotation"),
+    invert_x=_DEVICE_SETTINGS.get("touch_invert_x"),
+    invert_y=_DEVICE_SETTINGS.get("touch_invert_y"),
+    device=_PANEL_PROFILE.touch_device,
 )
-Config.set("input", "hid_%(name)s", "probesysfs,provider=hidinput")
+if _TOUCH_CONFIG:
+    _TOUCH_KEY = "touch" if _PANEL_PROFILE.touch_device else "touch_%(name)s"
+    Config.set("input", _TOUCH_KEY, _TOUCH_CONFIG)
 
 from kivy.app import App
 from kivy.base import ExceptionHandler, ExceptionManager
@@ -55,6 +70,7 @@ import widgets.uiElements.WheelOfSnacksWidget
 import widgets.uiElements.alphabetStrip  # noqa: F401; registers .kv
 from widgets.addSnackScreen import AddSnackScreen
 from widgets.adminScreen import AdminScreen
+from widgets.brightnessOverlay import BrightnessOverlay
 from widgets.buyScreen import BuyScreen
 from widgets.createUserScreen import CreateUserScreen
 from widgets.customScreenManager import CustomScreenManager
@@ -100,7 +116,7 @@ class AppExceptionHandler(ExceptionHandler):
         return ExceptionManager.PASS
 
 
-class snackAttackTrackApp(App):
+class snackAttackTrackApp(App):  # pylint: disable=too-many-instance-attributes
     logger = get_logger(__name__)
 
     def __init__(
@@ -121,6 +137,9 @@ class snackAttackTrackApp(App):
         )
 
         self.use_inspector = use_inspector
+        self.panelProfile = _PANEL_PROFILE
+        self.compact_size = resolve_display_size(self.panelProfile)
+        self._brightness_overlay = None
         Window.bind(on_key_down=self._on_keyboard_down)
         self.colors = {
             "background": (165 / 255, 231 / 255, 234 / 255, 1),
@@ -145,7 +164,7 @@ class snackAttackTrackApp(App):
         # F10
         if keycode == 291:
             if Window.size == (1280, 800):
-                Window.size = (800, 480)
+                Window.size = self.compact_size
             else:
                 Window.size = (1280, 800)
             return True
@@ -203,10 +222,27 @@ class snackAttackTrackApp(App):
 
         if self.use_inspector:
             inspector.create_inspector(Window, self.screenManager)
+        self._configure_brightness_backend()
         # Freeze the long-lived startup object graph so periodic cyclic-GC
         # scans stay short when screens allocate widgets later.
         gc.freeze()
         return self.screenManager
+
+    def _configure_brightness_backend(self):
+        display = create_display_service(self.panelProfile)
+        if display.backend_name() == "software":
+            self._brightness_overlay = BrightnessOverlay()
+            Window.add_widget(self._brightness_overlay)
+            register_software_brightness_callback(
+                self._brightness_overlay.set_brightness_percent
+            )
+        if display.available():
+            try:
+                display.set_brightness_percent(
+                    DeviceSettings().get("brightness_percent")
+                )
+            except (DeviceError, OSError) as error:
+                self.logger.warning("Could not apply saved brightness: %s", error)
 
     def on_stop(self):
         self.logger.info("Application shutting down, closing database connection")
@@ -236,7 +272,7 @@ def _resolve_log_level(value, default=logging.INFO):
     return default
 
 
-def main():
+def main():  # pylint: disable=too-many-locals
     # Parse log level from env first, fallback to INFO
     log_level_str = os.environ.get("SNACKATTACK_LOG_LEVEL", "INFO")
     log_level = _resolve_log_level(log_level_str)
@@ -261,15 +297,21 @@ def main():
     logger.info("Command-line args: %s", vars(args))
 
     device_settings = DeviceSettings()
+    panel_profile = getattr(device_settings, "panelProfile", None)
+    if not isinstance(panel_profile, PanelProfile):
+        panel_profile = _PANEL_PROFILE
+    display_size = resolve_display_size(panel_profile)
     display_rotation = (
         args.rotate_screen
         if args.rotate_screen is not None
         else device_settings.get("display_rotation")
     )
+    calibration = device_settings.get("touch_calibration")
+    set_touch_calibration(calibration if isinstance(calibration, dict) else None)
+    logger.info("Display size: %sx%s", display_size[0], display_size[1])
     logger.info("Display rotation: %s", display_rotation)
 
-    # Size of Raspberry pi touchscreen
-    Window.size = (800, 480)
+    Window.size = display_size
     Window.rotation = display_rotation
     Window.show_cursor = not args.hide_cursor
 

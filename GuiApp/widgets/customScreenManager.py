@@ -1,6 +1,7 @@
 from time import monotonic as time_monotonic
 
 from app_types import UserData
+from device.touch import install_touch_transform
 from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.properties import NumericProperty, ObjectProperty, StringProperty
@@ -102,6 +103,7 @@ class CustomScreenManager(ScreenManager):
         global _screen_manager_ref  # pylint: disable=global-statement
         _screen_manager_ref = self
         _install_touch_dedup()
+        install_touch_transform()
         self.log_out_timer = None
         self._logout_deadline = 0
         self._idle_display_event = None
