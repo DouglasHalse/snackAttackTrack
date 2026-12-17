@@ -21,6 +21,7 @@ from kivy.uix.spinner import SpinnerOption
 from logger import get_logger
 from usb_manager import USBError, USBManager
 from widgets.GridLayoutScreen import GridLayoutScreen
+from widgets.deviceSettingsSection import create_device_settings_section
 from widgets.popups.backupSelectionPopup import BackupSelectionPopup
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.popups.progressPopup import ProgressPopup
@@ -272,6 +273,11 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         return super().on_leave(*args)
 
     def init_settings(self):
+        # Device hardware settings
+        deviceSection = create_device_settings_section(
+            settings_manager=self.manager.settingsManager
+        )
+
         # Navigation settings
         navigationSection = SettingsSection(sectionName="Navigation")
         autoLogoutOnPurchase = BoolSettingRow(
@@ -450,6 +456,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         backupSection.ids["sectionContent"].add_widget(self._restoreRow)
 
         # Add sections to the layout
+        self.ids["settingsLayout"].add_widget(deviceSection)
         self.ids["settingsLayout"].add_widget(navigationSection)
         self.ids["settingsLayout"].add_widget(financialSection)
         self.ids["settingsLayout"].add_widget(buyScreenSection)

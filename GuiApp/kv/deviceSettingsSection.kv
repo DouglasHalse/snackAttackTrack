@@ -1,0 +1,155 @@
+#:kivy 2.1.0
+
+<BrightnessRow>:
+    rows: 1
+    cols: 3
+    size_hint: (1, None)
+    height: self.width / 12
+    padding: [20, 5]
+    spacing: 10
+    canvas:
+        Color:
+            rgba: app.colors["secondary_background"]
+        SmoothRoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [(2, 2), (2, 2), (2, 2), (2, 2)]
+    canvas.before:
+        Color:
+            rgba: 0, 0, 0, 0.10
+        BoxShadow:
+            pos: self.pos
+            size: self.size
+            offset: 10, -10
+            blur_radius: 15
+            spread_radius: -5, -5
+            border_radius: 2, 2, 2, 2
+    Label:
+        id: settingName
+        text: "Screen brightness"
+        text_size: self.size
+        halign: 'left'
+        valign: 'middle'
+        bold: True
+        font_size: self.height / 2
+    BrightnessSlider:
+        id: brightnessSlider
+        size_hint_x: 0.45
+        min: 5
+        max: 100
+        step: 1
+        value: 100
+    Label:
+        id: brightnessValue
+        text: "100%"
+        size_hint_x: None
+        width: self.parent.height * 1.6
+        text_size: self.size
+        halign: 'right'
+        valign: 'middle'
+        font_size: self.height / 2
+
+<OrientationOptionButton>:
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["button"]
+    color: 0, 0, 0, 1
+    font_size: 26
+
+<OrientationActionButton>:
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["orange_button"]
+    color: 0, 0, 0, 1
+    font_size: 22
+
+<OrientationPickerPopup>:
+    size_hint: (0.9, 0.85)
+    canvas:
+        Color:
+            rgba: app.colors["secondary_background"]
+        SmoothRoundedRectangle:
+            pos: self.pos
+            size: self.size
+    GridLayout:
+        cols: 1
+        padding: 20
+        spacing: 12
+        Label:
+            size_hint_y: None
+            height: 40
+            text: "Screen orientation"
+            bold: True
+            font_size: 28
+        Label:
+            id: currentLabel
+            size_hint_y: None
+            height: 30
+            text: "Current orientation: 180°"
+            font_size: 20
+        GridLayout:
+            cols: 2
+            spacing: 12
+            OrientationOptionButton:
+                text: "0°"
+                on_release: root.select(0)
+            OrientationOptionButton:
+                text: "90°"
+                on_release: root.select(90)
+            OrientationOptionButton:
+                text: "180°"
+                on_release: root.select(180)
+            OrientationOptionButton:
+                text: "270°"
+                on_release: root.select(270)
+        GridLayout:
+            rows: 1
+            spacing: 12
+            size_hint_y: None
+            height: 60
+            OrientationActionButton:
+                text: "Test touch"
+                on_release: root.test_touch()
+            OrientationActionButton:
+                text: "Cancel"
+                on_release: root.cancel()
+
+<TouchTestArea>:
+    canvas:
+        Color:
+            rgba: app.colors["background"]
+        Rectangle:
+            pos: self.pos
+            size: self.size
+        Color:
+            rgba: app.colors["red_button"]
+        Ellipse:
+            pos: self.target_x - self.radius, self.target_y - self.radius
+            size: self.radius * 2, self.radius * 2
+
+<TouchTestPopup>:
+    size_hint: (1, 1)
+    auto_dismiss: False
+    background_color: 0, 0, 0, 0
+    FloatLayout:
+        TouchTestArea:
+            id: testArea
+            size_hint: (1, 1)
+            pos_hint: {"x": 0, "y": 0}
+        Label:
+            id: instructionLabel
+            text: testArea.progress_text
+            size_hint: (1, None)
+            height: 50
+            pos_hint: {"top": 0.98}
+            bold: True
+            font_size: 28
+            color: 0, 0, 0, 1
+        OrientationActionButton:
+            id: cancelButton
+            text: "Cancel"
+            size_hint: (None, None)
+            width: self.parent.width / 5
+            height: self.width / 3
+            pos_hint: {"right": 0.97, "top": 0.97}
+            on_release: root.cancel()
