@@ -16,6 +16,15 @@ def database(tmp_path):
     connector.close()
 
 
+def test_database_connector_stores_database_path(tmp_path):
+    database_path = str(tmp_path / "stored_path.db")
+    connector = DatabaseConnector(database_path=database_path)
+    try:
+        assert connector.database_path == database_path
+    finally:
+        connector.close()
+
+
 def _purchase(connector, patron_id, items):
     connector.addPurchaseTransaction(
         patron_id,

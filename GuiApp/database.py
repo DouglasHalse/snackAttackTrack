@@ -22,6 +22,7 @@ logger = get_logger(__name__)
 
 class DatabaseConnector:
     def __init__(self, database_path: str = "database.db"):
+        self.database_path = database_path
         self.connection = sqlite3.connect(database_path)
         self.cursor = self.connection.cursor()
         if DatabaseMigrator.needs_migration(cursor=self.cursor):
