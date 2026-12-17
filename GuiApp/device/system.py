@@ -1,6 +1,7 @@
 """System time, power control and read-only system information services."""
 
 import shutil
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import List, Optional, Tuple
@@ -65,6 +66,9 @@ class TimeService:
             local_time=values.get("TimeUSec", ""),
         )
 
+    def current_time(self) -> str:
+        return time.strftime("%a %Y-%m-%d %H:%M:%S %Z")
+
     def list_timezones(self) -> List[str]:
         self._require_available()
         if self._timezones is not None:
@@ -97,6 +101,8 @@ class TimeService:
         result = self.runner.run(["timedatectl", "set-timezone", value])
         if not result.ok:
             raise DeviceError(f"Could not set timezone: {_failure_detail(result)}")
+        if hasattr(time, "tzset"):
+            time.tzset()
 
     def set_time(self, date_time: str) -> None:
         value = (date_time or "").strip()
