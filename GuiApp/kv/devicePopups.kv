@@ -331,31 +331,53 @@
             text_size: self.size
             halign: 'center'
             valign: 'middle'
+        BoxLayout:
+            orientation: 'horizontal'
+            size_hint_y: None
+            height: 28
+            spacing: 4
+            AnchorLayout:
+                id: syncSpinnerBox
+                size_hint_x: None
+                width: 0
+                opacity: 0
+                LoadingSpinner:
+                    id: syncSpinner
+                    size_hint: None, None
+                    size: 20, 20
+            Label:
+                id: syncLabel
+                text: "Checking internet time..."
+                font_size: 18
+                bold: True
+                text_size: self.size
+                halign: 'left'
+                valign: 'middle'
         Label:
             id: statusLabel
             text: "Loading time settings..."
             size_hint_y: None
-            height: 44
-            font_size: 18
+            height: 22
+            font_size: 17
             text_size: self.size
             halign: 'center'
             valign: 'middle'
         DevicePopupButton:
             id: ntpButton
-            text: "Automatic time (NTP): On"
+            text: "Internet time (NTP): On"
             size_hint_y: None
-            height: 42
+            height: 40
             on_release: root.toggle_ntp()
         DevicePopupButton:
             id: timezoneButton
             text: "Timezone"
             size_hint_y: None
-            height: 42
+            height: 40
             on_release: root.choose_timezone()
         Label:
-            text: "Set clock manually (turn off automatic time first). This device has no hardware clock; manual time resets on power loss."
+            text: "Set the clock manually (turn off internet time first). This device has no hardware clock; manual time resets on power loss."
             size_hint_y: None
-            height: 42
+            height: 40
             font_size: 14
             text_size: self.size
             halign: 'center'
@@ -363,7 +385,7 @@
         GridLayout:
             rows: 1
             size_hint_y: None
-            height: 44
+            height: 42
             spacing: 8
             DeviceTimeField:
                 id: manualTimeInput
@@ -378,7 +400,7 @@
             id: closeButton
             text: "Close"
             size_hint_y: None
-            height: 42
+            height: 40
             on_release: root.close()
 
 <SystemInfoPopup>:
