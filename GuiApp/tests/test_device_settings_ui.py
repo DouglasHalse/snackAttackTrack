@@ -16,8 +16,10 @@ from widgets.deviceSettingsSection import (
     TouchTestArea,
     TouchTestPopup,
     create_device_settings_section,
+    create_power_settings_section,
     select_orientation,
 )
+from widgets.popups.devicePopups import WifiPopup
 
 
 class _FakeDisplayService:
@@ -202,6 +204,9 @@ def test_device_section_includes_brightness_and_orientation(tmp_path, kivy_app):
     orientation_row = section.deviceRows["orientation"]
     assert orientation_row.optionName == "Screen orientation"
     assert orientation_row.ids.button.text == "180°"
+    assert section.deviceRows["wifi"].optionName == "Wi-Fi"
+    assert section.deviceRows["date_time"].optionName == "Date & time"
+    assert section.deviceRows["system_info"].optionName == "System info"
 
 
 @pytest.mark.asyncio
@@ -231,3 +236,53 @@ async def test_orientation_row_opens_picker(tmp_path, kivy_app):
     finally:
         if picker is not None and picker in Window.children:
             picker.dismiss(animation=False, force=True)
+
+
+def test_power_section_builds_all_rows(tmp_path, kivy_app):
+    class _FakePowerService:
+        def reboot(self):
+            pass
+
+        def poweroff(self):
+            pass
+
+    section = create_power_settings_section(
+        kivy_app.screenManager.settingsManager,
+        powerService=_FakePowerService(),
+        popupFactory=_FakePopup,
+    )
+    assert section.ids.sectionNameLabel.text == "Power"
+    assert section.powerRows["restart"].optionName == "Restart application"
+    assert section.powerRows["reboot"].optionName == "Reboot device"
+    assert section.powerRows["shutdown"].optionName == "Shut down device"
+    assert section.powerRows["reboot"].ids.button.text == "Reboot"
+
+
+@pytest.mark.asyncio
+async def test_wifi_row_opens_popup(tmp_path, kivy_app):
+    class _UnavailableNetworkService:
+        def available(self):
+            return False
+
+    section = create_device_settings_section(
+        kivy_app.screenManager.settingsManager,
+        deviceSettings=DeviceSettings(str(tmp_path / "device_settings.json")),
+        displayService=_FakeDisplayService(),
+        networkService=_UnavailableNetworkService(),
+        popupFactory=_FakePopup,
+    )
+    popup = None
+    try:
+        section.deviceRows["wifi"].dispatch("on_option_button_released")
+        await wait_for(
+            lambda: any(isinstance(child, WifiPopup) for child in Window.children),
+            message="wifi popup did not open",
+        )
+        popup = next(child for child in Window.children if isinstance(child, WifiPopup))
+        await wait_for(
+            lambda: "not available" in popup.ids.statusLabel.text,
+            message="wifi unavailable status was not shown",
+        )
+    finally:
+        if popup is not None and popup in Window.children:
+            popup.close()
