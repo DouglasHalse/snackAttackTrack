@@ -786,6 +786,8 @@ class DateTimePopup(ModalView):
     # pylint: disable=too-many-instance-attributes
     """Show and change timezone, NTP and the manual clock."""
 
+    _SYNC_POLL_SECONDS = 2.0
+
     def __init__(
         self,
         timeService: Optional[TimeService] = None,
@@ -803,6 +805,8 @@ class DateTimePopup(ModalView):
         self._timezonePicker = None
         self._manualTimePopup = None
         self._clock_event = None
+        self._sync_event = None
+        self._poll_in_flight = False
         self.ids.manualTimeInput.edit_callback = self.edit_manual_time
         Clock.schedule_once(lambda _dt: self.refresh(), 0)
 
@@ -811,11 +815,19 @@ class DateTimePopup(ModalView):
         self._update_time_label()
         if self._clock_event is None:
             self._clock_event = Clock.schedule_interval(self._update_time_label, 1)
+        if self._status is None:
+            self._set_sync_state("Checking internet time...", True)
+        else:
+            self._ensure_sync_poll()
 
     def on_dismiss(self):
         if self._clock_event is not None:
             self._clock_event.cancel()
             self._clock_event = None
+        if self._sync_event is not None:
+            self._sync_event.cancel()
+            self._sync_event = None
+        self.ids.syncSpinner.active = False
         return super().on_dismiss()
 
     def _update_time_label(self, *_args):
@@ -829,9 +841,31 @@ class DateTimePopup(ModalView):
         if self._status is not None:
             self.ids.timeLabel.text = self._status.local_time
 
+    def _set_sync_state(self, text: str, syncing: bool):
+        self.ids.syncLabel.text = text
+        self.ids.syncSpinnerBox.width = 26 if syncing else 0
+        self.ids.syncSpinnerBox.opacity = 1 if syncing else 0
+        self.ids.syncSpinner.active = syncing
+
+    def _apply_status(self, status: TimeStatus):
+        self.ids.statusLabel.text = f"Timezone: {status.timezone}"
+        self.ids.ntpButton.text = (
+            f"Internet time (NTP): {'On' if status.ntp else 'Off'}"
+        )
+        self.ids.ntpButton.disabled = False
+        self.ids.timezoneButton.text = f"Timezone: {status.timezone}"
+        self.ids.timezoneButton.disabled = False
+        if not status.ntp:
+            self._set_sync_state("Internet time is off — set clock manually", False)
+        elif status.synchronized:
+            self._set_sync_state("Time synchronized with the internet", False)
+        else:
+            self._set_sync_state("Synchronizing time with the internet...", True)
+
     def refresh(self):
         self._loading = True
         self.ids.statusLabel.text = "Loading time settings..."
+        self._set_sync_state("Checking internet time...", True)
         threading.Thread(target=self._load_worker, daemon=True).start()
 
     def _load_worker(self):
@@ -847,6 +881,7 @@ class DateTimePopup(ModalView):
     def _on_load_failed(self, message: str):
         self._loading = False
         self.ids.statusLabel.text = message
+        self._set_sync_state("Internet time unavailable", False)
         self.ids.ntpButton.disabled = True
         self.ids.timezoneButton.disabled = True
         self.ids.manualTimeButton.disabled = True
@@ -855,19 +890,52 @@ class DateTimePopup(ModalView):
     def _on_loaded(self, status: TimeStatus, zones: List[str]):
         self._status = status
         self._timezones = zones
-        self.ids.statusLabel.text = (
-            f"Timezone: {status.timezone}\n"
-            f"Automatic time (NTP): {'On' if status.ntp else 'Off'}"
-            f"{'' if status.synchronized else ' (not synchronized)'}"
-        )
-        self.ids.ntpButton.text = f"Automatic time: {'On' if status.ntp else 'Off'}"
-        self.ids.ntpButton.disabled = False
-        self.ids.timezoneButton.text = f"Timezone: {status.timezone}"
-        self.ids.timezoneButton.disabled = False
+        self._apply_status(status)
         self.ids.manualTimeButton.disabled = False
         self.ids.manualTimeInput.text = _extract_datetime(status.local_time)
         self._loading = False
         self._update_time_label()
+        self._ensure_sync_poll()
+
+    def _ensure_sync_poll(self):
+        should_poll = (
+            self._clock_event is not None
+            and self._status is not None
+            and self._status.ntp
+            and not self._status.synchronized
+        )
+        if should_poll and self._sync_event is None:
+            self._sync_event = Clock.schedule_interval(
+                self._poll_sync_status, self._SYNC_POLL_SECONDS
+            )
+        elif not should_poll and self._sync_event is not None:
+            self._sync_event.cancel()
+            self._sync_event = None
+
+    def _poll_sync_status(self, _dt):
+        if self._loading or self._poll_in_flight or self._status is None:
+            return
+        self._poll_in_flight = True
+        threading.Thread(target=self._sync_poll_worker, daemon=True).start()
+
+    def _sync_poll_worker(self):
+        try:
+            status = self.timeService.status()
+        except (DeviceError, OSError):
+            self._on_sync_poll_finished(None)
+            return
+        self._on_sync_poll_finished(status)
+
+    @mainthread
+    def _on_sync_poll_finished(self, status: Optional[TimeStatus]):
+        self._poll_in_flight = False
+        if status is None or self._clock_event is None or self._loading:
+            return
+        if self._status is not None and status.ntp != self._status.ntp:
+            return
+        self._status = status
+        self._apply_status(status)
+        self._ensure_sync_poll()
 
     def toggle_ntp(self):
         if self._status is None:

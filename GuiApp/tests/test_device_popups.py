@@ -109,13 +109,15 @@ class _FakeTimeService:
         self.ntp_calls = []
         self.timezone_calls = []
         self.time_calls = []
+        self.ntp = True
+        self.synchronized = True
         self.current_time_text = "Thu 2026-12-17 12:58:59 CET"
 
     def status(self):
         return TimeStatus(
             timezone="Europe/Stockholm",
-            ntp=True,
-            synchronized=True,
+            ntp=self.ntp,
+            synchronized=self.synchronized,
             local_time=self.current_time_text,
         )
 
@@ -135,6 +137,7 @@ class _FakeTimeService:
         if self.fail_on == "ntp":
             raise DeviceError("NTP change denied")
         self.ntp_calls.append(enabled)
+        self.ntp = enabled
 
     def set_timezone(self, zone):
         if self.fail_on == "timezone":
@@ -482,7 +485,10 @@ async def test_datetime_popup_loads_and_changes_settings(kivy_app):
     popup.open()
     await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
     try:
-        assert popup.ids.ntpButton.text == "Automatic time: On"
+        assert popup.ids.ntpButton.text == "Internet time (NTP): On"
+        assert popup.ids.statusLabel.text == "Timezone: Europe/Stockholm"
+        assert popup.ids.syncLabel.text == "Time synchronized with the internet"
+        assert popup.ids.syncSpinner.active is False
         assert popup.ids.timezoneButton.text == "Timezone: Europe/Stockholm"
         assert popup.ids.timeLabel.text == "Thu 2026-12-17 12:58:59 CET"
         assert popup.ids.manualTimeInput.text == "2026-12-17 12:58:59"
@@ -497,6 +503,50 @@ async def test_datetime_popup_loads_and_changes_settings(kivy_app):
         popup.set_manual_time()
         assert service.time_calls == ["2026-12-17 13:00:00"]
         assert not popups
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_datetime_popup_shows_synchronizing_then_synced(kivy_app):
+    service = _FakeTimeService()
+    service.synchronized = False
+    popup = DateTimePopup(timeService=service)
+    popup._SYNC_POLL_SECONDS = 0.1
+    popup.open()
+    await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
+    try:
+        assert popup.ids.syncLabel.text == "Synchronizing time with the internet..."
+        assert popup.ids.syncSpinner.active is True
+        assert popup.ids.syncSpinnerBox.width == 26
+
+        service.synchronized = True
+        service.current_time_text = "Thu 2026-12-17 13:00:10 CET"
+        await wait_for(
+            lambda: popup.ids.syncLabel.text == "Time synchronized with the internet",
+            message="sync status did not update to synchronized",
+        )
+        assert popup.ids.syncSpinner.active is False
+        assert popup.ids.syncSpinnerBox.width == 0
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_datetime_popup_shows_internet_time_off(kivy_app):
+    service = _FakeTimeService()
+    service.ntp = False
+    service.synchronized = False
+    popup = DateTimePopup(timeService=service)
+    popup.open()
+    await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
+    try:
+        assert popup.ids.ntpButton.text == "Internet time (NTP): Off"
+        assert popup.ids.syncLabel.text == "Internet time is off — set clock manually"
+        assert popup.ids.syncSpinner.active is False
+        assert popup.ids.syncSpinnerBox.width == 0
     finally:
         if popup in Window.children:
             popup.close()
@@ -727,6 +777,8 @@ async def test_datetime_popup_unavailable_does_not_crash(kivy_app):
         assert popup.ids.ntpButton.disabled is True
         assert popup.ids.timezoneButton.disabled is True
         assert popup.ids.manualTimeButton.disabled is True
+        assert popup.ids.syncLabel.text == "Internet time unavailable"
+        assert popup.ids.syncSpinner.active is False
     finally:
         if popup in Window.children:
             popup.close()
