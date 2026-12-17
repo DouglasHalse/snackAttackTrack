@@ -96,6 +96,29 @@ async def test_backup_selection_entries_fit_window(
 
 
 @pytest.mark.asyncio
+async def test_error_popup_button_is_centered(app_with_nothing, restore_window_size):
+    Window.size = (800, 480)
+    await settle()
+
+    popup = ErrorMessagePopup(
+        "Orientation changed. Restart the app to apply it.",
+        button_text="Restart",
+    )
+    popup.open()
+    await settle()
+
+    button = popup.ids.closeButton
+    assert button.text == "Restart"
+    assert abs(button.center_x - popup.center_x) <= 2
+    assert button.x >= popup.x - 1
+    assert button.right <= popup.right + 1
+    assert popup.height <= 480
+
+    popup.dismiss(animation=False)
+    await settle()
+
+
+@pytest.mark.asyncio
 async def test_error_popup_text_refits_after_resize(
     app_with_nothing, restore_window_size
 ):

@@ -56,11 +56,14 @@ async def _login(app, card_id="555555555"):
 
 
 class _FakeTimeService:
+    def __init__(self):
+        self.ntp = True
+
     def status(self):
         return TimeStatus(
             timezone="Europe/Stockholm",
-            ntp=True,
-            synchronized=True,
+            ntp=self.ntp,
+            synchronized=self.ntp,
             local_time="Thu 2026-12-17 12:58:59 CET",
         )
 
@@ -69,6 +72,9 @@ class _FakeTimeService:
 
     def current_time(self):
         return "Thu 2026-12-17 12:58:59 CET"
+
+    def set_ntp(self, enabled):
+        self.ntp = enabled
 
 
 class _FakeInfoService:
@@ -154,6 +160,13 @@ async def test_portrait_device_popups_fit(app):
         time_popup.open()
         popup = await _find_popup(DateTimePopup)
         await wait_for(lambda: "Europe/Stockholm" in popup.ids.statusLabel.text)
+        await wait_until_stable(lambda: popup.height, frames=2)
+        _assert_inside_window(popup)
+        _assert_inside_window(popup.ids.automaticModeButton)
+        _assert_inside_window(popup.ids.manualModeButton)
+        assert popup.ids.manualBox.height == 0
+        time_popup.select_manual()
+        await wait_for(lambda: popup.ids.manualTimeInput.disabled is False)
         await wait_until_stable(lambda: popup.height, frames=2)
         _assert_inside_window(popup)
         _assert_inside_window(popup.ids.manualTimeInput)

@@ -14,6 +14,14 @@
     color: 0, 0, 0, 1
     font_size: 20
 
+<TimeModeButton>:
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["orange_button"] if root.is_active else app.colors["button"]
+    color: 0, 0, 0, 1
+    font_size: 19
+    disabled_color: 0.2, 0.2, 0.2, 1
+
 <WifiEntryButton>:
     background_normal: ''
     background_down: ''
@@ -40,22 +48,25 @@
 <WifiNetworkRow>:
     size_hint_y: None
     height: 80
-    spacing: 8
-    AnchorLayout:
-        id: spinnerBox
-        size_hint_x: None
-        width: 0
-        opacity: 0
-        LoadingSpinner:
-            id: connectSpinner
     WifiEntryButton:
         id: ssidButton
-        size_hint_x: 1
+        size_hint: (1, 1)
+        pos_hint: {"x": 0, "y": 0}
     WifiForgetButton:
         id: forgetButton
         text: "Forget"
-        size_hint_x: None
+        size_hint: (None, None)
         width: 100
+        height: 64
+        pos_hint: {"right": 0.99, "center_y": 0.5}
+    AnchorLayout:
+        id: spinnerBox
+        size_hint: (None, None)
+        size: 34, 34
+        pos_hint: {"right": 0.97, "center_y": 0.5}
+        opacity: 0
+        LoadingSpinner:
+            id: connectSpinner
 
 <WifiPasswordPopup>:
     size_hint: (0.95, 0.92)
@@ -151,6 +162,7 @@
                 halign: 'left'
                 valign: 'middle'
         ScrollView:
+            id: networkScroll
             do_scroll_x: False
             GridLayout:
                 id: networkList
@@ -304,7 +316,8 @@
             on_release: root.close()
 
 <DateTimePopup>:
-    size_hint: (0.95, 0.94)
+    size_hint: (0.95, None)
+    height: dateTimeContent.height
     canvas:
         Color:
             rgba: app.colors["secondary_background"]
@@ -312,9 +325,12 @@
             pos: self.pos
             size: self.size
     GridLayout:
+        id: dateTimeContent
         cols: 1
         padding: 14
         spacing: 8
+        size_hint_y: None
+        height: self.minimum_height
         Label:
             text: "Date & time"
             size_hint_y: None
@@ -331,10 +347,25 @@
             text_size: self.size
             halign: 'center'
             valign: 'middle'
+        GridLayout:
+            id: modeGrid
+            rows: 1
+            size_hint_y: None
+            height: 44
+            spacing: 8
+            TimeModeButton:
+                id: automaticModeButton
+                text: "Automatic (internet)"
+                on_release: root.select_automatic()
+            TimeModeButton:
+                id: manualModeButton
+                text: "Manual"
+                on_release: root.select_manual()
         BoxLayout:
+            id: automaticBox
             orientation: 'horizontal'
             size_hint_y: None
-            height: 28
+            height: 0
             spacing: 4
             AnchorLayout:
                 id: syncSpinnerBox
@@ -353,40 +384,13 @@
                 text_size: self.size
                 halign: 'left'
                 valign: 'middle'
-        Label:
-            id: statusLabel
-            text: "Loading time settings..."
-            size_hint_y: None
-            height: 22
-            font_size: 17
-            text_size: self.size
-            halign: 'center'
-            valign: 'middle'
-        DevicePopupButton:
-            id: ntpButton
-            text: "Internet time (NTP): On"
-            size_hint_y: None
-            height: 40
-            on_release: root.toggle_ntp()
-        DevicePopupButton:
-            id: timezoneButton
-            text: "Timezone"
-            size_hint_y: None
-            height: 40
-            on_release: root.choose_timezone()
-        Label:
-            text: "Set the clock manually (turn off internet time first). This device has no hardware clock; manual time resets on power loss."
-            size_hint_y: None
-            height: 40
-            font_size: 14
-            text_size: self.size
-            halign: 'center'
-            valign: 'middle'
         GridLayout:
+            id: manualBox
             rows: 1
             size_hint_y: None
-            height: 42
+            height: 0
             spacing: 8
+            opacity: 0
             DeviceTimeField:
                 id: manualTimeInput
                 hint_text: "YYYY-MM-DD HH:MM:SS"
@@ -396,6 +400,21 @@
                 size_hint_x: None
                 width: 130
                 on_release: root.set_manual_time()
+        DevicePopupButton:
+            id: timezoneButton
+            text: "Timezone"
+            size_hint_y: None
+            height: 40
+            on_release: root.choose_timezone()
+        Label:
+            id: statusLabel
+            text: "Loading time settings..."
+            size_hint_y: None
+            height: 22
+            font_size: 17
+            text_size: self.size
+            halign: 'center'
+            valign: 'middle'
         DevicePopupButton:
             id: closeButton
             text: "Close"

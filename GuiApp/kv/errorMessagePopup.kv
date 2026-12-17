@@ -30,12 +30,15 @@
         GridLayout:
             rows: 1
             size_hint: (1, None)
-            height: self.minimum_height
-            orientation: 'rl-tb'
-            OrangeButton:
-                id: closeButton
-                text: "Close"
-                width: self.parent.width / 2
-                height: self.width / 3
-                text_size: self.height / 2
-                on_release: root.close_button_pressed()
+            height: self.width / 6
+            AnchorLayout:
+                anchor_x: 'center'
+                anchor_y: 'center'
+                OrangeButton:
+                    id: closeButton
+                    text: "Close"
+                    size_hint: (None, None)
+                    width: self.parent.width / 2
+                    height: self.width / 3
+                    text_size: self.height / 2
+                    on_release: root.close_button_pressed()

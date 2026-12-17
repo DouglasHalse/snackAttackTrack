@@ -34,6 +34,11 @@ class WifiProfile:
     name: str
     ssid: Optional[str] = None
 
+    @property
+    def display_name(self) -> str:
+        """Human-facing name, preferring the SSID over the profile name."""
+        return self.ssid or self.name
+
 
 def _split_terse(line: str) -> List[str]:
     """Split one line of nmcli terse output, honouring backslash escapes."""
@@ -295,8 +300,30 @@ class NetworkService:
             uuid, name, connection_type = fields[0], fields[1], fields[2]
             if connection_type != "802-11-wireless" or not uuid or not name:
                 continue
-            profiles.append(WifiProfile(uuid=uuid, name=name))
+            profiles.append(
+                WifiProfile(uuid=uuid, name=name, ssid=self._profile_ssid(uuid))
+            )
         return profiles
+
+    def _profile_ssid(self, uuid: str) -> Optional[str]:
+        result = self.runner.run(
+            [
+                "nmcli",
+                "-t",
+                "-g",
+                "802-11-wireless.ssid",
+                "connection",
+                "show",
+                "uuid",
+                uuid,
+            ]
+        )
+        if not result.ok:
+            return None
+        ssid = result.stdout.rstrip("\r\n")
+        if not ssid.strip():
+            return None
+        return ssid
 
     def connect(
         self,
