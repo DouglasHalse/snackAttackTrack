@@ -6,10 +6,14 @@ import os
 from logger import get_logger, setup_logging
 from app_types import LogLevel
 from database import DatabaseConnector
+from device.display import mtdev_provider_config
+from device_settings import DeviceSettings
 
 # -- Kivy config MUST be set before any other Kivy imports --
 # pylint: disable=wrong-import-position,wrong-import-order,ungrouped-imports
 from kivy.config import Config
+
+_DEVICE_SETTINGS = DeviceSettings()
 
 Config.set("input", "mouse", "mouse")
 # Disable the generic %(name)s probe — on Raspberry Pi this creates
@@ -17,7 +21,15 @@ Config.set("input", "mouse", "mouse")
 # specific mtdev and hidinput providers configured below, generating
 # two touch events per tap.
 Config.set("input", "%(name)s", "")
-Config.set("input", "mtdev_%(name)s", "probesysfs,provider=mtdev")
+Config.set(
+    "input",
+    "mtdev_%(name)s",
+    mtdev_provider_config(
+        rotation=_DEVICE_SETTINGS.get("touch_rotation"),
+        invert_x=_DEVICE_SETTINGS.get("touch_invert_x"),
+        invert_y=_DEVICE_SETTINGS.get("touch_invert_y"),
+    ),
+)
 Config.set("input", "hid_%(name)s", "probesysfs,provider=hidinput")
 
 from kivy.app import App
@@ -239,18 +251,26 @@ def main():
     parser.add_argument(
         "--rotate-screen",
         type=int,
-        choices=range(0, 361),
-        default=0,
-        help="Rotate the screen by an angle between 0 and 360 degrees",
+        choices=(0, 90, 180, 270),
+        default=None,
+        help="Override the display rotation stored in device_settings.json",
     )
     parser.add_argument("--hide-cursor", action="store_true", help="Hide the cursor")
 
     args = parser.parse_args()
     logger.info("Command-line args: %s", vars(args))
 
+    device_settings = DeviceSettings()
+    display_rotation = (
+        args.rotate_screen
+        if args.rotate_screen is not None
+        else device_settings.get("display_rotation")
+    )
+    logger.info("Display rotation: %s", display_rotation)
+
     # Size of Raspberry pi touchscreen
     Window.size = (800, 480)
-    Window.rotation = args.rotate_screen
+    Window.rotation = display_rotation
     Window.show_cursor = not args.hide_cursor
 
     if args.no_inspector:
