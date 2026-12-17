@@ -62,6 +62,20 @@ def test_brightness_row_applies_and_persists(tmp_path, kivy_app):
     assert row.ids.brightnessValue.text == "50%"
 
 
+def test_brightness_slider_event_dispatch_commits_value(tmp_path, kivy_app):
+    settings = DeviceSettings(str(tmp_path / "device_settings.json"))
+    display = _FakeDisplayService()
+    row = BrightnessRow(deviceSettings=settings, displayService=display)
+    slider = row.ids.brightnessSlider
+    slider.value = 35
+
+    slider.dispatch("on_value_committed", int(slider.value))
+
+    assert display.percentages == [35]
+    assert settings.get("brightness_percent") == 35
+    assert row.ids.brightnessValue.text == "35%"
+
+
 def test_brightness_row_clamps_and_reports_errors(tmp_path, kivy_app):
     settings = DeviceSettings(str(tmp_path / "device_settings.json"))
     settings.set("brightness_percent", 40)
