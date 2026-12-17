@@ -105,8 +105,9 @@ async def test_backup_writes_archive_to_usb_drive(
     message = popup.ids.errorMessagePopupLabel.text
     archives = list((drive / BACKUP_DIR_NAME).glob("snackattack-backup-*.zip"))
     assert len(archives) == 1
-    assert str(archives[0]) in message
-    assert "Backup saved to:" in message
+    assert f"{BACKUP_DIR_NAME}/{archives[0].name}" in message
+    assert str(drive) not in message
+    assert "Backup saved to the USB stick:" in message
     assert "0 users, 0 snacks, 0 transactions" in message
     assert "You can remove it now." in message
     assert unmounts == [str(drive), str(drive)]

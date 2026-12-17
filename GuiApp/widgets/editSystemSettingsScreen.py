@@ -485,7 +485,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         ErrorMessagePopup(message).open()
 
     @mainthread
-    def _onBackupFinished(self, info: BackupInfo, unmounted: bool):
+    def _onBackupFinished(self, info: BackupInfo, unmounted: bool, drive: str):
         self._hideProgress()
         self._setBackupRestoreBusy(False)
         removable = (
@@ -493,9 +493,10 @@ class EditSystemSettingsScreen(GridLayoutScreen):
             if unmounted
             else "Close this message, then remove the USB stick."
         )
+        relative_path = os.path.relpath(info.archive_path, drive).replace(os.sep, "/")
         ErrorMessagePopup(
-            "Backup saved to:\n"
-            f"{info.archive_path}\n\n"
+            "Backup saved to the USB stick:\n"
+            f"{relative_path}\n\n"
             f"{info.counts.get('Patrons', 0)} users, "
             f"{info.counts.get('Snacks', 0)} snacks, "
             f"{info.counts.get('Transactions', 0)} transactions\n\n"
@@ -540,7 +541,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         except (USBError, BackupError, OSError) as error:
             self._onBackupRestoreFailed(str(error))
             return
-        self._onBackupFinished(info, unmounted)
+        self._onBackupFinished(info, unmounted, verify_drive)
 
     def backupData(self, *_args):
         """Export store data to the inserted USB stick."""
