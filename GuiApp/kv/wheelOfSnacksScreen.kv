@@ -1,5 +1,6 @@
 #:kivy 2.1.0
 
+
 <WheelOfSnacksScreen>:
     rows: 2
     cols: 1
@@ -28,6 +29,7 @@
                     entryHeight: self.width / (10)
                     columns: ["Snack name", "Value"]
                     columnExamples: ["Long name", "14.99%"]
+                    plainColumns: [1]
                     onEntryPressed: root.item_clicked
                 Widget:
                     size_hint_x: 0.1
