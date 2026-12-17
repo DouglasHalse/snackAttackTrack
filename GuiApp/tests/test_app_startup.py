@@ -254,7 +254,9 @@ class TestMain:
         """Prepare main() with a fake app, mocked Window and controlled env/argv."""
         window = mock.MagicMock()
 
-        def _prepare(argv=(), env_log_level=None, setting_log_level="DEBUG"):
+        def _prepare(
+            argv=(), env_log_level=None, setting_log_level="DEBUG", display_rotation=180
+        ):
             app_instance = mock.MagicMock()
             app_instance.settingsManager.get_setting_value.return_value = (
                 setting_log_level
@@ -262,6 +264,15 @@ class TestMain:
             factory = mock.MagicMock(return_value=app_instance)
             monkeypatch.setattr(main_module, "snackAttackTrackApp", factory)
             monkeypatch.setattr(main_module, "Window", window)
+            device_settings = mock.MagicMock()
+            device_settings.get.side_effect = lambda key: (
+                display_rotation if key == "display_rotation" else None
+            )
+            monkeypatch.setattr(
+                main_module,
+                "DeviceSettings",
+                mock.MagicMock(return_value=device_settings),
+            )
             if env_log_level is None:
                 monkeypatch.delenv("SNACKATTACK_LOG_LEVEL", raising=False)
             else:
@@ -280,7 +291,7 @@ class TestMain:
         factory.assert_called_once_with(use_inspector=True)
         app_instance.run.assert_called_once_with()
         assert window.size == (800, 480)
-        assert window.rotation == 0
+        assert window.rotation == 180
         assert window.show_cursor is True
 
     def test_no_inspector_flag(self, main_module, main_env):
@@ -292,15 +303,33 @@ class TestMain:
         factory.assert_called_once_with(use_inspector=False)
         app_instance.run.assert_called_once_with()
 
-    @pytest.mark.parametrize("angle", [90, 360])
+    @pytest.mark.parametrize("angle", [0, 90, 180, 270])
     def test_rotate_screen_flag(self, main_module, main_env, angle):
-        """--rotate-screen should pass valid angles to Window.rotation."""
+        """--rotate-screen should pass all four preset angles to Window.rotation."""
         _factory, _app_instance, window = main_env(argv=("--rotate-screen", str(angle)))
 
         main_module.main()
 
         assert window.rotation == angle
         assert window.show_cursor is True
+
+    def test_display_rotation_comes_from_device_settings(self, main_module, main_env):
+        """Without the CLI flag, display rotation comes from device settings."""
+        _factory, _app_instance, window = main_env(display_rotation=90)
+
+        main_module.main()
+
+        assert window.rotation == 90
+
+    def test_cli_rotation_overrides_device_settings(self, main_module, main_env):
+        """An explicit --rotate-screen overrides the stored device setting."""
+        _factory, _app_instance, window = main_env(
+            argv=("--rotate-screen", "270"), display_rotation=90
+        )
+
+        main_module.main()
+
+        assert window.rotation == 270
 
     def test_hide_cursor_flag(self, main_module, main_env):
         """--hide-cursor should turn off Window.show_cursor."""
@@ -310,9 +339,10 @@ class TestMain:
 
         assert window.show_cursor is False
 
-    def test_rotate_screen_out_of_range(self, main_module, main_env):
-        """--rotate-screen outside 0..360 should fail argument parsing."""
-        factory, _app_instance, window = main_env(argv=("--rotate-screen", "361"))
+    @pytest.mark.parametrize("angle", ["45", "361"])
+    def test_rotate_screen_invalid_angle(self, main_module, main_env, angle):
+        """--rotate-screen only accepts the four orientation presets."""
+        factory, _app_instance, window = main_env(argv=("--rotate-screen", angle))
 
         with pytest.raises(SystemExit) as exit_info:
             main_module.main()
