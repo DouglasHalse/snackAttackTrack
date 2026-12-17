@@ -31,16 +31,22 @@ class HistoryScreen(GridLayoutScreen):
             transactions, key=lambda x: x.transactionDate, reverse=True
         )
 
-        for transaction in transactions:
-            self.ids.historyTable.addEntry(
-                entryContents=[
+        table = self.ids.historyTable
+        table.ids["rw"].data = [
+            {
+                "clickableTable": table,
+                "entryContents": [
                     transaction.transactionDate.strftime("%Y-%m-%d %H:%M:%S"),
                     f"{transaction.amountBeforeTransaction:.2f}",
                     f"{transaction.amountAfterTransaction:.2f}",
                     transactionTypeToPresentableString(transaction.transactionType),
                 ],
-                entryIdentifier=transaction.transactionId,
-            )
+                "columnProportions": table.columnProportions,
+                "entryIdentifier": transaction.transactionId,
+                "selected": True,
+            }
+            for transaction in transactions
+        ]
         return super().on_pre_enter(*args)
 
     def on_leave(self, *args):
