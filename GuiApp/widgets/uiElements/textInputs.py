@@ -1,11 +1,17 @@
 import re
+from decimal import Decimal, InvalidOperation
 
 from kivy.clock import Clock
 from kivy.properties import BooleanProperty, StringProperty
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.modalview import ModalView
+from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
+
+
+PERCENTAGE_INPUT_FILTER = "percentage"
+NUMERIC_INPUT_FILTERS = ("float", "currency", "int", PERCENTAGE_INPUT_FILTER)
 
 
 class ReadOnlyValue(Label):
@@ -24,6 +30,73 @@ class EditableValue(Widget):
         return super().on_touch_down(touch)
 
 
+def percentageDigits(text: str) -> str:
+    """Return only the digits of a percentage text."""
+    return re.sub(r"[^0-9]", "", text)
+
+
+def formatPercentageDigits(digits: str) -> str:
+    """Mask raw digits as X.XX%, e.g. "1237" -> "12.37%"."""
+    digits = digits.lstrip("0") or "0"
+    digits = digits.rjust(3, "0")
+    return f"{digits[:-2]}.{digits[-2:]}%"
+
+
+def formatPercentage(fraction: float) -> str:
+    """Format a fraction as X.XX%, e.g. 0.05 -> "5.00%"."""
+    return f"{fraction * 100:.2f}%"
+
+
+def parsePercentage(text: str) -> float:
+    """Parse an X.XX% text into a fraction, e.g. "5.00%" -> 0.05."""
+    stripped = text.strip()
+    if not stripped.endswith("%"):
+        raise ValueError(f"Not a percentage: '{text}'")
+    try:
+        return float(Decimal(stripped[:-1].strip()) / 100)
+    except InvalidOperation as exc:
+        raise ValueError(f"Not a percentage: '{text}'") from exc
+
+
+class PercentageTextInput(TextInput):
+    """TextInput whose text always has the form X.XX%.
+
+    Typed digits shift into the value from the right: 1, 2, 3, 7 turns
+    0.00% into 0.01%, 0.12%, 1.23% and 12.37%. Backspace drops the last
+    digit and every non-digit character is ignored. Deleting a selection
+    re-masks the remaining digits, so the text keeps the X.XX% form.
+    """
+
+    # text and cursor are Kivy properties; Kivy exposes selection bounds only
+    # through private fields.
+    # pylint: disable=attribute-defined-outside-init,protected-access
+
+    def insert_text(self, substring, from_undo=False):
+        digits = percentageDigits(self.text) + percentageDigits(substring)
+        self._setDigits(digits)
+
+    def delete_selection(self, from_undo=False):
+        if not self._selection:
+            return
+        start, end = sorted((self._selection_from, self._selection_to))
+        remaining = self.text[:start] + self.text[end:]
+        self.cancel_selection()
+        self._setDigits(percentageDigits(remaining))
+
+    def do_backspace(self, from_undo=False, mode="bkspc"):
+        self._setDigits(percentageDigits(self.text)[:-1])
+
+    def _setDigits(self, digits: str):
+        self.text = formatPercentageDigits(digits)
+        self.cursor = self.get_cursor_from_index(len(self.text))
+
+
+def enablePercentageInput(text_input: TextInput) -> None:
+    """Turn a kv-created TextInput into a PercentageTextInput."""
+    text_input.__class__ = PercentageTextInput
+    text_input.input_filter = None
+
+
 class TextInputWithHeader(GridLayout):
     def __init__(self, enableVirtualKeyboardEntry: bool = True, **kwargs):
         super().__init__(**kwargs)
@@ -31,6 +104,8 @@ class TextInputWithHeader(GridLayout):
         Clock.schedule_once(self.init_ui, 0)
 
     def init_ui(self, dt):
+        if self.input_filter == PERCENTAGE_INPUT_FILTER:
+            enablePercentageInput(self.ids["input"])
         self.ids["input"].bind(focus=self.on_focus)
 
     def setInputChangedCallback(self, callback):
@@ -86,7 +161,7 @@ class TextInputPopup(ModalView):
         self.ids["textInput"].setText(self.originalTextInputWidget.text)
         self.isCapslockActive = False
 
-        if inputFilter in ("float", "currency", "int"):
+        if inputFilter in NUMERIC_INPUT_FILTERS:
             self.ids["virtualKeyboard"].layout = "keyboards/numericKeyboardLayout.json"
         else:
             self.ids["virtualKeyboard"].layout = "keyboards/swedishKeyboardLayout.json"

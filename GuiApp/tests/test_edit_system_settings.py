@@ -194,6 +194,102 @@ async def test_float_setting_row_focus_opens_text_input_popup(app):
 
 
 @pytest.mark.asyncio
+async def test_purchase_fee_row_displays_percentage(app):
+    screen = await open_system_settings_screen(app)
+    row = find_row(screen, FloatSettingRow, SettingName.PURCHASE_FEE)
+
+    assert row.ids.textInput.text == "5.00%"
+
+
+@pytest.mark.asyncio
+async def test_purchase_fee_row_popup_edits_percentage(app):
+    screen = await open_system_settings_screen(app)
+    settings = app.screenManager.settingsManager
+    row = find_row(screen, FloatSettingRow, SettingName.PURCHASE_FEE)
+
+    row.ids.textInput.focus = True
+    popup = await wait_for_popup(TextInputPopup)
+
+    assert popup.input_filter == "percentage"
+    assert popup.ids["textInput"].header_text == "Edit Purchase Fee"
+    assert popup.ids["textInput"].hint_text == "Setting value"
+    vkb = popup.ids.virtualKeyboard
+    assert vkb.layout == "keyboards/numericKeyboardLayout.json"
+
+    for _ in range(3):
+        vkb.dispatch("on_key_up", "backspace", *[])
+    assert popup.ids["textInput"].getText() == "0.00%"
+
+    for key in ("1", "2", "5", "0"):
+        vkb.dispatch("on_key_up", key, *[])
+    assert popup.ids["textInput"].getText() == "12.50%"
+
+    await dismiss_popup(popup)
+    assert row.ids.textInput.text == "12.50%"
+    assert settings.get_setting_value(SettingName.PURCHASE_FEE) == 0.125
+    assert persisted_setting_value(settings, SettingName.PURCHASE_FEE) == 0.125
+
+
+@pytest.mark.asyncio
+async def test_purchase_fee_row_inline_input_masks_digits(app):
+    screen = await open_system_settings_screen(app)
+    settings = app.screenManager.settingsManager
+    row = find_row(screen, FloatSettingRow, SettingName.PURCHASE_FEE)
+    text_input = row.ids.textInput
+
+    text_input.text = "0.00%"
+    for digit in "1250":
+        text_input.insert_text(digit)
+
+    assert text_input.text == "12.50%"
+    assert settings.get_setting_value(SettingName.PURCHASE_FEE) == 0.125
+
+
+@pytest.mark.asyncio
+async def test_purchase_fee_row_selection_delete_stays_masked(app):
+    screen = await open_system_settings_screen(app)
+    settings = app.screenManager.settingsManager
+    row = find_row(screen, FloatSettingRow, SettingName.PURCHASE_FEE)
+    text_input = row.ids.textInput
+
+    text_input.select_all()
+    text_input.delete_selection()
+
+    assert text_input.text == "0.00%"
+    assert settings.get_setting_value(SettingName.PURCHASE_FEE) == 0.0
+    assert not find_popup(ErrorMessagePopup)
+
+
+@pytest.mark.asyncio
+async def test_purchase_fee_row_stores_exact_fraction(app):
+    screen = await open_system_settings_screen(app)
+    settings = app.screenManager.settingsManager
+    row = find_row(screen, FloatSettingRow, SettingName.PURCHASE_FEE)
+
+    row.ids.textInput.text = "12.37%"
+
+    assert row.ids.textInput.text == "12.37%"
+    assert settings.get_setting_value(SettingName.PURCHASE_FEE) == 0.1237
+    assert persisted_setting_value(settings, SettingName.PURCHASE_FEE) == 0.1237
+
+
+@pytest.mark.asyncio
+async def test_purchase_fee_row_reverts_out_of_range_percentage(app):
+    screen = await open_system_settings_screen(app)
+    settings = app.screenManager.settingsManager
+    row = find_row(screen, FloatSettingRow, SettingName.PURCHASE_FEE)
+
+    row.ids.textInput.text = "150.00%"
+    popup = await wait_for_popup(ErrorMessagePopup)
+
+    assert "must be between 0.0 and 1.0" in popup.ids.errorMessagePopupLabel.text
+    assert row.ids.textInput.text == "5.00%"
+    assert settings.get_setting_value(SettingName.PURCHASE_FEE) == 0.05
+    assert persisted_setting_value(settings, SettingName.PURCHASE_FEE) == 0.05
+    await dismiss_popup(popup)
+
+
+@pytest.mark.asyncio
 async def test_string_setting_row_saves_valid_entry(app):
     screen = await open_system_settings_screen(app)
     settings = app.screenManager.settingsManager

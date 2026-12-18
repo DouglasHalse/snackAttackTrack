@@ -51,7 +51,7 @@
         hint_text: root.hint_text
         size_hint_y: None
         font_size: root.size_factor
-        input_filter: root.input_filter
+        input_filter: None if root.input_filter == "percentage" else root.input_filter
         disabled: root.disable_input
         height: self.minimum_height
 
