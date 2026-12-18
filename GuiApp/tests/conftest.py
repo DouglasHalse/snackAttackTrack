@@ -208,7 +208,7 @@ def _reset_screen_state(sm):
     screens["logScreen"].ids.logRecycleView.data = []
 
 
-def _reset_settings_screen(sm):
+def _reset_settings_screen(sm):  # pylint: disable=too-many-locals
     """Sync settings rows back to the restored default settings."""
     from widgets.editSystemSettingsScreen import (
         BoolSettingRow,
@@ -252,6 +252,9 @@ def _reset_settings_screen(sm):
         )
     screen._return_screen = "adminScreen"
     screen._scroll_to_payment_on_enter = False
+    update_controller = getattr(screen, "_updateController", None)
+    if update_controller is not None:
+        update_controller.reset()
 
 
 async def _return_to_splash(sm):
@@ -336,10 +339,31 @@ def test_paths(tmp_path_factory):
 async def kivy_app(test_paths, schema_version):
     """A single app instance whose Kivy event loop runs for the whole session."""
     _patch_instant_transitions()
+    from device.updater import UpdateStatus
     from kivy.clock import Clock
     from kivy.core.window import Window
+    from version import APP_VERSION
+    from widgets import updateSettingsSection as update_section_module
     from GuiApp.main import snackAttackTrackApp
     from widgets.uiElements.WheelOfSnacksWidget import WheelOfSnacksWidget
+
+    class _NoopUpdateService:
+        """Avoid network calls from the settings screen in the GUI suite."""
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def check(self, force=False):
+            return UpdateStatus(
+                current_version=APP_VERSION,
+                latest_version=APP_VERSION,
+                update_available=False,
+            )
+
+        def install_update(self, *args, **kwargs):
+            raise AssertionError("Unexpected update installation in tests")
+
+    update_section_module.UpdateService = _NoopUpdateService
 
     # Spins only wait for the animation to finish; the 8 s duration is pure
     # presentation.

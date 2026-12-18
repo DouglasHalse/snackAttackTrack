@@ -25,6 +25,7 @@ from widgets.deviceSettingsSection import (
     create_device_settings_section,
     create_power_settings_section,
 )
+from widgets.updateSettingsSection import create_update_settings_section
 from widgets.popups.backupSelectionPopup import BackupSelectionPopup
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.popups.progressPopup import ProgressPopup
@@ -231,7 +232,9 @@ class SettingsSection(GridLayout):
 logger = get_logger(__name__)
 
 
-class EditSystemSettingsScreen(GridLayoutScreen):
+class EditSystemSettingsScreen(
+    GridLayoutScreen
+):  # pylint: disable=too-many-instance-attributes
     # pylint: disable=too-many-locals,too-many-statements
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -242,6 +245,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         self._restoreRow = None
         self._backupRestoreBusy = False
         self._progressPopup = None
+        self._updateController = None
         Clock.schedule_once(lambda dt: self.init_settings())
         self.ids.header.bind(on_back_button_pressed=self.on_back_button_pressed)
 
@@ -259,7 +263,10 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         if self._scroll_to_payment_on_enter:
             self._scroll_to_payment_on_enter = False
             self.scroll_to_payment_detail_setting()
-        return super().on_enter(*args)
+        result = super().on_enter(*args)
+        if self._updateController is not None:
+            self._updateController.check_for_updates()
+        return result
 
     def scroll_to_payment_detail_setting(self):
         """Scroll the settings view to the payment detail row (e.g. Swish number)."""
@@ -276,6 +283,13 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         return super().on_leave(*args)
 
     def init_settings(self):
+        # Software update settings
+        updateSection = create_update_settings_section(
+            settings_manager=self.manager.settingsManager,
+            restartCallback=self._restart_for_update,
+        )
+        self._updateController = updateSection.updateController
+
         # Device hardware settings
         deviceSection = create_device_settings_section(
             settings_manager=self.manager.settingsManager
@@ -463,6 +477,7 @@ class EditSystemSettingsScreen(GridLayoutScreen):
         backupSection.ids["sectionContent"].add_widget(self._restoreRow)
 
         # Add sections to the layout
+        self.ids["settingsLayout"].add_widget(updateSection)
         self.ids["settingsLayout"].add_widget(deviceSection)
         self.ids["settingsLayout"].add_widget(navigationSection)
         self.ids["settingsLayout"].add_widget(financialSection)
@@ -480,6 +495,11 @@ class EditSystemSettingsScreen(GridLayoutScreen):
             self.manager.database.close()
         except Exception:  # pylint: disable=broad-exception-caught
             logger.exception("Failed to close database before power action")
+
+    def _restart_for_update(self):
+        """Close the database and relaunch the freshly installed app files."""
+        self._prepare_for_power_action()
+        restart_app()
 
     # pylint: enable=too-many-locals
 

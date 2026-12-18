@@ -114,5 +114,7 @@ backlight support and the USB mount helper at
 The reusable stage lives at `pi-image/stage-snackattack/`. A future release
 workflow can call the same script (or run pi-gen with the stage directly),
 pin the pi-gen commit, and upload the `.img.xz` + `.sha256` to a GitHub
-Release. Publishing, version tagging and in-app updates are out of scope for
-this local build script.
+Release. Bump `GuiApp/version.py` and tag the release with a semantic version
+(see [`docs/updates.md`](updates.md)) so installed devices can discover the
+update through System Settings. Publishing, version tagging and automated
+release uploads are out of scope for this local build script.
