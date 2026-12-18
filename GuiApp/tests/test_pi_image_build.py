@@ -31,6 +31,17 @@ def _is_executable(path):
     return bool(path.stat().st_mode & stat.S_IXUSR)
 
 
+def _is_tracked_executable(relative):
+    result = subprocess.run(
+        ["git", "ls-files", "--stage", "--", relative],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.startswith("100755 ")
+
+
 def test_stage_scripts_are_executable_and_syntax_valid():
     expected = [
         "prerun.sh",
@@ -39,12 +50,17 @@ def test_stage_scripts_are_executable_and_syntax_valid():
         "02-system/00-run.sh",
         "02-system/00-run-chroot.sh",
         "03-device-rules/00-run.sh",
+        "03-device-rules/overlay/usr/local/bin/snackattack-mount.sh",
         "04-cleanup/00-run-chroot.sh",
     ]
     for relative in expected:
         path = STAGE_DIR / relative
         assert path.is_file(), f"missing {path}"
         assert _is_executable(path), f"{path} is not executable"
+        git_relative = f"pi-image/stage-snackattack/{relative}"
+        assert _is_tracked_executable(
+            git_relative
+        ), f"{git_relative} is not tracked executable"
     for path in sorted(STAGE_DIR.rglob("*.sh")):
         result = _run_bash("-n", path)
         assert result.returncode == 0, f"{path}: {result.stderr}"
@@ -278,6 +294,7 @@ def test_cleanup_stage_purges_build_tools_and_caches():
 
 def test_build_script_syntax_and_help():
     assert BUILD_SCRIPT.is_file()
+    assert _is_tracked_executable("scripts/build_pi_image.sh")
     syntax = _run_bash("-n", BUILD_SCRIPT)
     assert syntax.returncode == 0, syntax.stderr
     result = _run_bash(BUILD_SCRIPT, "--help")
