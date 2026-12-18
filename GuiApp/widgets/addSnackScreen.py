@@ -5,6 +5,7 @@ from logger import get_logger
 from widgets.GridLayoutScreen import GridLayoutScreen
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.settingsManager import SettingName
+from widgets.uiElements.textInputs import formatPercentage, parsePercentage
 from app_types import Credits
 
 
@@ -27,8 +28,10 @@ class AddSnackScreen(GridLayoutScreen):
         purchaseFee = self.manager.settingsManager.get_setting_value(
             settingName=SettingName.PURCHASE_FEE
         )
-        self.ids.snackFeeInput.setText(f"{purchaseFee:.2f}")
-        self.ids.purchaseFeeLabel.text = f"including fee of {purchaseFee*100:.2f}%"
+        self.ids.snackFeeInput.setText(formatPercentage(purchaseFee))
+        self.ids.purchaseFeeLabel.text = (
+            f"including fee of {formatPercentage(purchaseFee)}"
+        )
 
     def on_leave(self, *args):
         self.ids.snackNameInput.setText("")
@@ -45,13 +48,15 @@ class AddSnackScreen(GridLayoutScreen):
 
         purchaseFeeText = self.ids.snackFeeInput.getText()
         try:
-            purchaseFee = float(purchaseFeeText)
+            purchaseFee = parsePercentage(purchaseFeeText)
         except ValueError:
             purchaseFee = 0.0
         if not math.isfinite(purchaseFee):
             purchaseFee = 0.0
 
-        self.ids.purchaseFeeLabel.text = f"including fee of {purchaseFee*100:.2f}%"
+        self.ids.purchaseFeeLabel.text = (
+            f"including fee of {formatPercentage(purchaseFee)}"
+        )
 
         quantityText = self.ids.snackQuantityInput.getText()
         try:
@@ -103,7 +108,7 @@ class AddSnackScreen(GridLayoutScreen):
             return
 
         try:
-            purchaseFee = float(self.ids.snackFeeInput.getText())
+            purchaseFee = parsePercentage(self.ids.snackFeeInput.getText())
         except ValueError:
             purchaseFee = None
         if purchaseFee is None or not math.isfinite(purchaseFee):

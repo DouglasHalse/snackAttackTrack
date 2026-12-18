@@ -37,7 +37,12 @@ from widgets.settingsManager import (
     get_presentable_setting_name,
 )
 from widgets.uiElements.buttons import ClickableBoxLayout
-from widgets.uiElements.textInputs import TextInputPopup
+from widgets.uiElements.textInputs import (
+    TextInputPopup,
+    enablePercentageInput,
+    formatPercentage,
+    parsePercentage,
+)
 
 
 class SettingToggleButton(ClickableBoxLayout):
@@ -100,22 +105,39 @@ class ButtonOptionRow(GridLayout):
 
 class FloatSettingRow(GridLayout):
     def __init__(
-        self, settingName: SettingName, settingManager: SettingsManager, **kwargs
+        self,
+        settingName: SettingName,
+        settingManager: SettingsManager,
+        percentage: bool = False,
+        **kwargs,
     ):
         super().__init__(**kwargs)
         self.settingManager: SettingsManager = settingManager
         self.settingName: SettingName = settingName
+        self.percentage = percentage
         self.ids["settingName"].text = get_presentable_setting_name(self.settingName)
         settingValue = self.settingManager.get_setting_value(
             settingName=self.settingName
         )
-        self.ids["textInput"].text = str(settingValue)
+        if self.percentage:
+            enablePercentageInput(self.ids["textInput"])
+        self.ids["textInput"].text = self.formatValue(settingValue)
         self.ids["textInput"].bind(focus=self.on_focus)
         self.ids["textInput"].bind(text=self.on_text)
 
+    def formatValue(self, value) -> str:
+        if self.percentage:
+            return formatPercentage(value)
+        return str(value)
+
+    def parseValue(self, text: str) -> float:
+        if self.percentage:
+            return parsePercentage(text)
+        return float(text)
+
     def validateInput(self):
         try:
-            newValue = float(self.ids["textInput"].text)
+            newValue = self.parseValue(self.ids["textInput"].text)
             self.settingManager.set_setting_value(
                 settingName=self.settingName, value=newValue
             )
@@ -123,7 +145,7 @@ class FloatSettingRow(GridLayout):
             settingValue = self.settingManager.get_setting_value(
                 settingName=self.settingName
             )
-            self.ids["textInput"].text = str(settingValue)
+            self.ids["textInput"].text = self.formatValue(settingValue)
             ErrorMessagePopup(str(e)).open()
 
     # Validate entry on enter
@@ -137,7 +159,7 @@ class FloatSettingRow(GridLayout):
                 originalTextInputWidget=self.ids["textInput"],
                 headerText="Edit " + get_presentable_setting_name(self.settingName),
                 hintText="Setting value",
-                inputFilter="float",
+                inputFilter="percentage" if self.percentage else "float",
             ).open()
 
 
@@ -361,6 +383,7 @@ class EditSystemSettingsScreen(
         purchaseFee = FloatSettingRow(
             settingName=SettingName.PURCHASE_FEE,
             settingManager=self.manager.settingsManager,
+            percentage=True,
         )
         paymentMethodRow = EnumSettingRow(
             settingName=SettingName.PAYMENT_METHOD,

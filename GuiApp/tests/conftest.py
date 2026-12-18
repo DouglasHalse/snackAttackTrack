@@ -235,7 +235,11 @@ def _reset_settings_screen(sm):  # pylint: disable=too-many-locals
             row.setImage(value)
         elif isinstance(row, (FloatSettingRow, StringSettingRow)):
             text_input = row.ids.textInput
-            new_text = str(value)
+            new_text = (
+                row.formatValue(value)
+                if isinstance(row, FloatSettingRow)
+                else str(value)
+            )
             if text_input.text != new_text:
                 text_input.unbind(text=row.on_text)
                 text_input.text = new_text

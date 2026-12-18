@@ -29,7 +29,14 @@ from widgets.uiElements.navigationHeader import (
 )
 from widgets.uiElements.ParticleEmitter import ParticleEmitter
 from widgets.uiElements.scrollviews import FastTouchScrollView
-from widgets.uiElements.textInputs import TextInputPopup, TextInputWithHeader
+from widgets.uiElements.textInputs import (
+    PercentageTextInput,
+    TextInputPopup,
+    TextInputWithHeader,
+    formatPercentage,
+    formatPercentageDigits,
+    parsePercentage,
+)
 
 
 def _make_touch(x, y):
@@ -140,6 +147,90 @@ async def test_text_input_with_header_focus_opens_popup_when_enabled(
     assert len(opened) == 1
 
 
+def test_percentage_helpers_format_and_parse():
+    assert formatPercentageDigits("000") == "0.00%"
+    assert formatPercentageDigits("5") == "0.05%"
+    assert formatPercentageDigits("1237") == "12.37%"
+    assert formatPercentageDigits("40005") == "400.05%"
+    assert formatPercentage(0.05) == "5.00%"
+    assert formatPercentage(4.0005) == "400.05%"
+    assert parsePercentage("0.00%") == 0.0
+    assert parsePercentage("5.00%") == 0.05
+    assert parsePercentage("12.37%") == 0.1237
+    assert parsePercentage("66.60%") == 0.666
+    assert math.isnan(parsePercentage("nan%"))
+    assert math.isinf(parsePercentage("inf%"))
+    with pytest.raises(ValueError):
+        parsePercentage("5.00")
+    with pytest.raises(ValueError):
+        parsePercentage("abc%")
+    with pytest.raises(ValueError):
+        parsePercentage("%")
+
+
+@pytest.mark.asyncio
+async def test_percentage_text_input_masks_typed_digits(kivy_app):
+    text_input = PercentageTextInput()
+    await wait_frames(1)
+    text_input.text = "0.00%"
+
+    for digit, expected in zip("1237", ("0.01%", "0.12%", "1.23%", "12.37%")):
+        text_input.insert_text(digit)
+        assert text_input.text == expected
+
+    text_input.insert_text("a.%")
+    assert text_input.text == "12.37%"
+
+    text_input.do_backspace()
+    assert text_input.text == "1.23%"
+
+    text_input.text = "0.00%"
+    text_input.insert_text("40005")
+    assert text_input.text == "400.05%"
+
+
+@pytest.mark.asyncio
+async def test_percentage_text_input_selection_delete_remasks(kivy_app):
+    text_input = PercentageTextInput()
+    await wait_frames(1)
+
+    text_input.text = "12.37%"
+    text_input.select_all()
+    text_input.delete_selection()
+    assert text_input.text == "0.00%"
+
+    text_input.text = "12.37%"
+    text_input.select_text(0, 3)
+    text_input.delete_selection()
+    assert text_input.text == "0.37%"
+
+    text_input.text = "12.37%"
+    text_input.delete_selection()
+    assert text_input.text == "12.37%"
+
+
+@pytest.mark.asyncio
+async def test_text_input_with_header_percentage_filter(kivy_app):
+    changes = []
+    field = TextInputWithHeader(
+        enableVirtualKeyboardEntry=False, input_filter="percentage"
+    )
+    await wait_frames(2)
+    assert isinstance(field.ids["input"], PercentageTextInput)
+    field.setInputChangedCallback(lambda instance, value: changes.append(value))
+
+    field.setText("0.00%")
+    changes.clear()
+    field.insertText("1237")
+    field.insertText("7")
+
+    assert field.getText() == "123.77%"
+    assert changes[-1] == "123.77%"
+
+    field.doBackspace()
+    assert field.getText() == "12.37%"
+
+
 # --- TextInputPopup ---
 
 
@@ -169,7 +260,7 @@ async def test_text_input_popup_numeric_layouts(kivy_app):
     field = TextInputWithHeader(enableVirtualKeyboardEntry=False)
     await wait_frames(1)
 
-    for input_filter in ("float", "currency", "int"):
+    for input_filter in ("float", "currency", "int", "percentage"):
         popup = TextInputPopup(
             originalTextInputWidget=field.ids["input"],
             headerText="Amount",
@@ -181,6 +272,8 @@ async def test_text_input_popup_numeric_layouts(kivy_app):
             popup.ids.virtualKeyboard.layout == "keyboards/numericKeyboardLayout.json"
         )
         expected_filter = "float" if input_filter == "currency" else input_filter
+        if input_filter == "percentage":
+            expected_filter = None
         assert popup.ids.textInput.ids["input"].input_filter == expected_filter
 
 
@@ -297,6 +390,34 @@ async def test_text_input_popup_dismiss_copies_text_to_original(kivy_app):
     await wait_for(
         lambda: popup.parent is None, message="popup was not removed from the window"
     )
+
+
+@pytest.mark.asyncio
+async def test_text_input_popup_percentage_filter_masks_keys(kivy_app):
+    original, popup = await _open_text_input_popup(
+        text="0.00%", input_filter="percentage"
+    )
+    await wait_frames(1)
+    try:
+        assert popup.input_filter == "percentage"
+        assert (
+            popup.ids.virtualKeyboard.layout == "keyboards/numericKeyboardLayout.json"
+        )
+        assert isinstance(popup.ids.textInput.ids["input"], PercentageTextInput)
+        vkb = popup.ids.virtualKeyboard
+
+        for key in ("1", "2", "3", "7"):
+            vkb.dispatch("on_key_up", key, *[])
+        assert popup.ids.textInput.getText() == "12.37%"
+
+        vkb.dispatch("on_key_up", "backspace", *[])
+        assert popup.ids.textInput.getText() == "1.23%"
+
+        vkb.dispatch("on_key_up", ".", *[])
+        assert popup.ids.textInput.getText() == "1.23%"
+    finally:
+        popup.dismiss(animation=False)
+    assert original.getText() == "1.23%"
 
 
 # --- FastTouchScrollView ---
