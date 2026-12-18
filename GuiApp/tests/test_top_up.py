@@ -756,17 +756,17 @@ async def test_no_payment_method_popup_hidden_when_configured(app_with_only_user
 
 
 @pytest.mark.asyncio
-async def test_no_payment_method_popup_cancel_dismisses(app_with_only_users):
+async def test_no_payment_method_popup_close_dismisses(app_with_only_users):
     popup = await _login_without_payment_method(app_with_only_users)
-
+    assert popup.ids.cancelButton.text == "Close"
     popup.ids.cancelButton.dispatch("on_release")
     await wait_for(
         lambda: app_with_only_users.screenManager.no_payment_method_popup is None,
-        message="popup was not dismissed by Cancel",
+        message="popup was not dismissed by Close",
     )
     await wait_for(
         lambda: not _no_payment_method_popups(),
-        message="popup was not removed from the window after Cancel",
+        message="popup was not removed from the window after Close",
     )
 
 
