@@ -93,17 +93,20 @@ backlight support and the USB mount helper at
 6. Power -> Reboot and Power -> Shut down work from the app; logs contain no
    startup errors.
 
-## Verified local build (2026-12-17)
+## Verified local build (2026-12-18)
 
-- Built locally from `feat/pi-image-build` commit `161dabf` on Docker Desktop
-  (Windows): `dist/pi-image/snackattack-local-161dabfb0f67.img.xz`, **546 MB**
-  compressed (2.83 GiB raw), build time ~25 minutes, `sha256sum -c` OK.
+- Built locally from `feat/pi-image-build` commit `72e9602` on Docker Desktop
+  (Windows): `dist/pi-image/snackattack-local-72e9602f99ea.img.xz`, **544 MB**
+  compressed (2.84 GiB raw), build time ~25 minutes, `sha256sum -c` OK.
 - Inspected the image before flashing: `/home/pi/snackAttackTrack` contains the
-  app payload + venv with Kivy/RPi.GPIO/mfrc522/spidev, `/etc/snackattack-image`
-  records the source commit, crontab has the kiosk `@reboot` line, polkit/udev
-  rules and `/usr/local/bin/snackattack-mount.sh` are present with normal
-  permissions, and `config.txt`/`cmdline.txt` contain the KMSDRM/SPI/rotate/SE
-  settings.
+  app payload + venv with Kivy (all 320 Python modules incl. `kivy/config.py`),
+  RPi.GPIO/mfrc522/spidev, `/etc/snackattack-image` records the source commit,
+  crontab has the kiosk `@reboot` line, polkit/udev rules and
+  `/usr/local/bin/snackattack-mount.sh` are present with normal permissions,
+  and `config.txt`/`cmdline.txt` contain the KMSDRM/SPI/rotate/SE settings.
+- Avoid `pip uninstall kivy_examples` in cleanup: it removes Kivy's `.py` files
+  (overlapping RECORD) and leaves the image with `No module named kivy.config`.
+  Examples are deleted directly instead.
 - On-device flash/boot smoke test is the remaining validation step.
 
 ## Future release builds
