@@ -268,10 +268,11 @@ def test_cleanup_stage_purges_build_tools_and_caches():
         "apt-get clean",
         "/var/lib/apt/lists",
         "/usr/share/doc",
-        "pip uninstall -y kivy_examples",
+        "kivy-examples",
         "__pycache__",
     ):
         assert token in text
+    assert "pip uninstall -y kivy_examples" not in text
 
 
 def test_build_script_syntax_and_help():

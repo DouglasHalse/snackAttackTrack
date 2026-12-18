@@ -23,5 +23,9 @@ rm -rf /var/cache/apt/archives/*.deb /var/cache/apt/archives/partial/*
 rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/*
 rm -rf /root/.cache /home/pi/.cache
 
-/home/pi/snackAttackTrack/venv/bin/python -m pip uninstall -y kivy_examples || true
+# pip uninstall kivy_examples removes kivy/*.py (overlapping RECORD);
+# delete the examples directly instead so Kivy stays importable.
+rm -rf /home/pi/snackAttackTrack/venv/share/kivy-examples
+rm -rf /home/pi/snackAttackTrack/venv/lib/python*/site-packages/kivy_examples-*.dist-info
+rm -rf /home/pi/snackAttackTrack/venv/lib/python*/site-packages/Kivy_examples-*.dist-info
 find /home /root /usr/lib /usr/local/lib -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
