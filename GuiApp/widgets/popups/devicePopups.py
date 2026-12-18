@@ -6,7 +6,7 @@ import logging
 import re
 import threading
 from dataclasses import replace
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from device.errors import DeviceError
 from device.network import (
@@ -209,6 +209,7 @@ class NetworkPopup(ModalView):
         self._busy_uuid: Optional[str] = None
         self._busy_ethernet = False
         self._wifi_error: Optional[str] = None
+        self._parked_children: Dict[str, List[Widget]] = {"ethernet": [], "wifi": []}
         self._set_loading(True, "Looking for Wi-Fi networks...")
         self.ids.statusLabel.text = "Checking network..."
         self._update_type_buttons()
@@ -329,18 +330,28 @@ class NetworkPopup(ModalView):
         self.ids.wifiButton.disabled = not self._capabilities.wifi
 
     def _apply_selected_type(self):
-        show_ethernet = self._selected_type == "ethernet"
-        for box, visible in (
-            (self.ids.ethernetBox, show_ethernet),
-            (self.ids.wifiBox, not show_ethernet),
+        for network_type, box in (
+            ("ethernet", self.ids.ethernetBox),
+            ("wifi", self.ids.wifiBox),
         ):
+            visible = network_type == self._selected_type
             box.opacity = 1 if visible else 0
-            box.disabled = not visible
             box.size_hint_y = 1 if visible else 0
-            if not visible:
+            parked = self._parked_children[network_type]
+            if visible:
+                if not box.children and parked:
+                    for child in reversed(parked):
+                        box.add_widget(child)
+                    self._parked_children[network_type] = []
+            elif box.children:
+                # A collapsed BoxLayout still lays out its fixed-height
+                # children above itself, and disabled widgets swallow touches
+                # they collide with, so the hidden panel is emptied.
+                self._parked_children[network_type] = list(box.children)
+                box.clear_widgets()
                 box.height = 0
-        self.ids.ethernetButton.is_active = show_ethernet
-        self.ids.wifiButton.is_active = not show_ethernet
+        self.ids.ethernetButton.is_active = self._selected_type == "ethernet"
+        self.ids.wifiButton.is_active = self._selected_type == "wifi"
 
     @staticmethod
     def _known_ssids(profiles: List[WifiProfile]) -> set:
