@@ -25,9 +25,9 @@ from kivy.uix.slider import Slider
 from kivy.uix.widget import Widget
 from widgets.popups.devicePopups import (
     DateTimePopup,
+    NetworkPopup,
     PowerController,
     SystemInfoPopup,
-    WifiPopup,
 )
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.popups.progressPopup import ProgressPopup
@@ -585,18 +585,18 @@ def create_device_settings_section(  # pylint: disable=too-many-locals
         rows["brightness"] = brightnessRow
 
     if _service_available(network):
-        wifiRow = ButtonOptionRow(
-            optionName="Wi-Fi",
+        networkRow = ButtonOptionRow(
+            optionName="Network",
             buttonText="Configure",
             settingManager=settings_manager,
         )
-        wifiRow.bind(
-            on_option_button_released=lambda _row: WifiPopup(
+        networkRow.bind(
+            on_option_button_released=lambda _row: NetworkPopup(
                 networkService=network, popupFactory=popupFactory
             ).open()
         )
-        section.ids["sectionContent"].add_widget(wifiRow)
-        rows["wifi"] = wifiRow
+        section.ids["sectionContent"].add_widget(networkRow)
+        rows["network"] = networkRow
 
     if _service_available(time_service):
         dateTimeRow = ButtonOptionRow(

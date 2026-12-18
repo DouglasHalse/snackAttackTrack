@@ -6,11 +6,19 @@
 import pytest
 from kivy.core.window import Window
 
+from device.network import (
+    EthernetInterface,
+    NetworkCapabilities,
+    NetworkStatus,
+    WifiNetwork,
+    WifiProfile,
+)
 from device.system import TimeStatus
 from tests.helpers import wait_for, wait_for_screen, wait_until_stable
 from widgets.deviceSettingsSection import OrientationPickerPopup
 from widgets.popups.devicePopups import (
     DateTimePopup,
+    NetworkPopup,
     SystemInfoPopup,
     TimezonePickerPopup,
     WifiPasswordPopup,
@@ -85,6 +93,39 @@ class _FakeInfoService:
             ("OS", "Debian GNU/Linux 12 (bookworm)"),
             ("IP address", "192.168.0.83"),
         ]
+
+
+class _FakeNetworkService:
+    def available(self):
+        return True
+
+    def capabilities(self):
+        return NetworkCapabilities(wifi=True, ethernet=True)
+
+    def status(self):
+        return NetworkStatus(
+            available=True,
+            connected_ssid="HomeNet",
+            signal=82,
+            ipv4="192.168.0.83",
+            wifi_enabled=True,
+            ethernet_connected=True,
+            ethernet=EthernetInterface(
+                device="eth0",
+                state="connected",
+                connection="Wired connection 1",
+                ipv4="192.168.0.20",
+            ),
+        )
+
+    def scan(self, rescan=True, timeout=20):
+        return [
+            WifiNetwork("HomeNet", 82, "WPA2", in_use=True),
+            WifiNetwork("Cafe Guest", 51, "WPA2"),
+        ]
+
+    def saved_profiles(self):
+        return [WifiProfile(uuid="uuid-home", name="preconfigured", ssid="HomeNet")]
 
 
 @pytest.mark.asyncio
@@ -193,4 +234,38 @@ async def test_portrait_device_popups_fit(app):
     finally:
         if popup is not None and popup in Window.children:
             popup.dismiss(animation=False, force=True)
+        await _resize(original_size)
+
+
+@pytest.mark.asyncio
+async def test_portrait_network_popup_fits(app):
+    original_size = Window.size
+    await _resize((480, 800))
+    network_popup = NetworkPopup(networkService=_FakeNetworkService())
+    try:
+        network_popup.open()
+        popup = await _find_popup(NetworkPopup)
+        await wait_for(lambda: popup.ids.ethernetStateLabel.text == "Connected · eth0")
+        await wait_for(lambda: len(popup.ids.networkList.children) == 2)
+        await wait_until_stable(lambda: popup.height, frames=2)
+        _assert_inside_window(popup)
+        for widget in (
+            popup.ids.ethernetButton,
+            popup.ids.wifiButton,
+            popup.ids.ethernetStateLabel,
+            popup.ids.ethernetDetailLabel,
+            popup.ids.ethernetActionButton,
+            popup.ids.closeButton,
+        ):
+            _assert_inside_window(widget)
+        network_popup.select_type("wifi")
+        await wait_until_stable(lambda: popup.height, frames=2)
+        _assert_inside_window(popup.ids.statusLabel)
+        _assert_inside_window(popup.ids.networkScroll)
+        _assert_inside_window(popup.ids.rescanButton)
+        assert popup.ids.networkScroll.height > 80
+        network_popup.close()
+    finally:
+        if network_popup in Window.children:
+            network_popup.dismiss(animation=False, force=True)
         await _resize(original_size)

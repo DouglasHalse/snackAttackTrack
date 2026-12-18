@@ -59,14 +59,33 @@ server) while implementing the device settings section.
 - Current saved profile on the production Pi is `preconfigured` (Wi-Fi, wlan0).
   Its profile name is not the SSID, so `NetworkService.saved_profiles()` reads
   `802-11-wireless.ssid` per profile (`nmcli -t -g 802-11-wireless.ssid
-  connection show uuid <uuid>`); the Wi-Fi popup matches saved profiles by
+  connection show uuid <uuid>`); the Wi-Fi section matches saved profiles by
   SSID as well as name, so the Forget button appears for the connected row
   even when the profile was created outside the app.
-- Wi-Fi popup rows keep a fixed 80 px row geometry: the Forget button and the
-  connecting/forgetting spinner are overlaid inside the right edge of the row.
+- Ethernet and Wi-Fi are both first-class options. The Device section has a
+  **Network** row instead of a Wi-Fi-only row; `NetworkPopup` shows an
+  **Ethernet** / **Wi-Fi** selector and a summary line naming the active
+  connection types (for example `Connected via Ethernet and Wi-Fi`).
+  `NetworkService.capabilities()` maps `nmcli device status` interface types
+  to the available options: both options are enabled when both interface
+  types exist, a wired-only device keeps Ethernet and disables Wi-Fi, and a
+  Wi-Fi-only device disables Ethernet. `status()` parses wired rows with the
+  same escape-aware terse parser (`EthernetInterface`: state, device,
+  connection name and IPv4 from `nmcli device show`); a connected wired
+  interface is preferred when several exist.
+- The Ethernet section shows the state NetworkManager reports (`connected`,
+  `disconnected`, `unplugged`, `unavailable`, …), interface name, active
+  connection name and IPv4 address. Its Connect / Disconnect button runs
+  `nmcli --wait 45 device connect <iface>` or `nmcli device disconnect
+  <iface>` in a worker thread with an inline busy spinner; `setup_pi.sh`'s
+  existing `org.freedesktop.NetworkManager.*` polkit rule covers both.
+- Wi-Fi rows in the network popup keep a fixed 80 px row geometry: the Forget
+  button and the connecting/forgetting spinner are overlaid inside the right
+  edge of the row.
   After a successful connect the list scrolls back to the top so the
   reordered connected row is visible, and forgetting the active network clears
-  the connected state on its row immediately.
+  the connected state on its row immediately. A failed Wi-Fi scan only sets
+  the Wi-Fi section status; Ethernet details stay usable.
 
 ## Time and power
 
@@ -115,7 +134,7 @@ server) while implementing the device settings section.
   provider/device line (`mtdev,/dev/input/event2,...` or
   `hidinput,/dev/input/event2,...`). The app configures only the selected
   provider; the duplicate-event filter remains as a safety net.
-- Capability-driven settings: the Device section omits Wi-Fi, Date & time,
+- Capability-driven settings: the Device section omits Network, Date & time,
   brightness, and touch calibration rows whose service/panel does not support
   them; the Power section keeps Restart application and hides Reboot/Shut down
   when `systemctl` power actions are unavailable. The orientation picker

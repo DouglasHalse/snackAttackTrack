@@ -1,23 +1,31 @@
-"""Tests for Wi-Fi, time, system info popups and power controls."""
+"""Tests for network, time, system info popups and power controls."""
 
 # pylint: disable=redefined-outer-name,protected-access
+# pylint: disable=too-many-lines
 
 import threading
+from dataclasses import replace
 
 import pytest
 from kivy.core.window import Window
 
 from device.errors import DeviceError
-from device.network import NetworkStatus, WifiNetwork, WifiProfile
+from device.network import (
+    EthernetInterface,
+    NetworkCapabilities,
+    NetworkStatus,
+    WifiNetwork,
+    WifiProfile,
+)
 from device.system import TimeStatus
 from tests.helpers import wait_for
 from widgets.popups.devicePopups import (
     DateTimePopup,
+    NetworkPopup,
     PowerController,
     SystemInfoPopup,
     TimezonePickerPopup,
     WifiPasswordPopup,
-    WifiPopup,
     WifiNetworkRow,
     _extract_datetime,
 )
@@ -59,25 +67,39 @@ class _FakeNetworkService:
         self.forgotten = []
         self.scan_calls = 0
         self.available_result = True
+        self.capabilities_result = NetworkCapabilities(wifi=True, ethernet=True)
         self.scan_gate = None
         self.connect_gate = None
         self.status_gate = None
+        self.ethernet_gate = None
+        self.scan_error = None
+        self.ethernet_error = None
+        self.ethernet_connected = []
+        self.ethernet_disconnected = []
         self.profiles = [WifiProfile(uuid="uuid-cafe", name="Cafe")]
         self.connected_ssid = "HomeNet"
         self.extra_networks = []
+        self.ethernet = EthernetInterface(device="eth0", state="unplugged")
 
     def available(self):
         return self.available_result
 
+    def capabilities(self):
+        return self.capabilities_result
+
     def status(self):
         if self.status_gate is not None:
             self.status_gate.wait(timeout=2)
+        ethernet = self.ethernet
+        ethernet_up = bool(ethernet is not None and ethernet.connected)
         if self.connected_ssid is None:
             return NetworkStatus(
                 available=True,
                 signal=None,
-                ipv4=None,
+                ipv4=ethernet.ipv4 if ethernet_up else None,
                 wifi_enabled=True,
+                ethernet_connected=ethernet_up,
+                ethernet=ethernet,
             )
         return NetworkStatus(
             available=True,
@@ -85,12 +107,16 @@ class _FakeNetworkService:
             signal=82,
             ipv4="192.168.0.83",
             wifi_enabled=True,
+            ethernet_connected=ethernet_up,
+            ethernet=ethernet,
         )
 
     def scan(self, rescan=True, timeout=20):
         self.scan_calls += 1
         if self.scan_gate is not None:
             self.scan_gate.wait(timeout=2)
+        if self.scan_error is not None:
+            raise self.scan_error
         return [
             WifiNetwork(
                 "HomeNet",
@@ -122,6 +148,40 @@ class _FakeNetworkService:
             removed.ssid,
         ):
             self.connected_ssid = None
+
+    def connect_ethernet(self, device=None, timeout=45):
+        if self.ethernet_gate is not None:
+            self.ethernet_gate.wait(timeout=2)
+        if self.ethernet_error is not None:
+            raise self.ethernet_error
+        target = device or (self.ethernet.device if self.ethernet else "eth0")
+        self.ethernet_connected.append(target)
+        if self.ethernet is not None and self.ethernet.device == target:
+            self.ethernet = replace(
+                self.ethernet,
+                state="connected",
+                connection=self.ethernet.connection or "Wired connection 1",
+                ipv4=self.ethernet.ipv4 or "10.0.0.5",
+            )
+
+    def disconnect_ethernet(self, device=None):
+        if self.ethernet_gate is not None:
+            self.ethernet_gate.wait(timeout=2)
+        if self.ethernet_error is not None:
+            raise self.ethernet_error
+        target = device or (self.ethernet.device if self.ethernet else "eth0")
+        self.ethernet_disconnected.append(target)
+        if self.ethernet is not None and self.ethernet.device == target:
+            self.ethernet = replace(self.ethernet, state="disconnected", ipv4=None)
+
+
+def _connected_ethernet():
+    return EthernetInterface(
+        device="eth0",
+        state="connected",
+        connection="Wired connection 1",
+        ipv4="10.0.0.5",
+    )
 
 
 class _FakeTimeService:
@@ -193,9 +253,9 @@ class _FakeInfoService:
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_shows_status_and_networks(kivy_app):
+async def test_network_popup_wifi_shows_status_and_networks(kivy_app):
     service = _FakeNetworkService()
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=_FakePopup,
         rescan=False,
@@ -221,10 +281,10 @@ async def test_wifi_popup_shows_status_and_networks(kivy_app):
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_loading_clears_previous_list_on_rescan(kivy_app):
+async def test_network_popup_wifi_loading_clears_previous_list_on_rescan(kivy_app):
     service = _FakeNetworkService()
     service.scan_gate = threading.Event()
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=_FakePopup,
         rescan=False,
@@ -259,10 +319,10 @@ async def test_wifi_popup_loading_clears_previous_list_on_rescan(kivy_app):
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_connects_open_network(kivy_app):
+async def test_network_popup_wifi_connects_open_network(kivy_app):
     service = _FakeNetworkService()
     service.connect_gate = threading.Event()
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=_FakePopup,
         rescan=False,
@@ -302,9 +362,9 @@ async def test_wifi_popup_connects_open_network(kivy_app):
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_updates_connected_row_immediately(kivy_app):
+async def test_network_popup_wifi_updates_connected_row_immediately(kivy_app):
     service = _FakeNetworkService()
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=_FakePopup,
         rescan=False,
@@ -333,9 +393,9 @@ async def test_wifi_popup_updates_connected_row_immediately(kivy_app):
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_secured_network_opens_password_prompt(kivy_app):
+async def test_network_popup_wifi_secured_network_opens_password_prompt(kivy_app):
     service = _FakeNetworkService()
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=_FakePopup,
         rescan=False,
@@ -367,10 +427,10 @@ async def test_wifi_popup_secured_network_opens_password_prompt(kivy_app):
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_shows_connect_error(kivy_app):
+async def test_network_popup_wifi_shows_connect_error(kivy_app):
     service = _FakeNetworkService(connect_error=DeviceError("Wrong Wi-Fi password."))
     popups = []
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=lambda *args, **kwargs: popups.append(_FakePopup(*args, **kwargs))
         or popups[-1],
@@ -397,9 +457,9 @@ async def test_wifi_popup_shows_connect_error(kivy_app):
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_forgets_profile(kivy_app):
+async def test_network_popup_wifi_forgets_profile(kivy_app):
     service = _FakeNetworkService()
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=_FakePopup,
         rescan=False,
@@ -450,10 +510,10 @@ async def test_wifi_popup_forgets_profile(kivy_app):
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_unavailable_message(kivy_app):
+async def test_network_popup_wifi_unavailable_message(kivy_app):
     service = _FakeNetworkService()
     service.available_result = False
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=_FakePopup,
     )
@@ -466,6 +526,317 @@ async def test_wifi_popup_unavailable_message(kivy_app):
         assert popup.ids.rescanButton.disabled is True
         assert popup.ids.loadingSpinner.active is False
         assert popup.ids.loadingBox.height == 0
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_network_popup_exposes_ethernet_and_wifi_options(kivy_app):
+    service = _FakeNetworkService()
+    service.ethernet = _connected_ethernet()
+    popup = NetworkPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+    try:
+        assert popup.ids.ethernetButton.disabled is False
+        assert popup.ids.wifiButton.disabled is False
+        assert popup.ids.summaryLabel.text == "Connected via Ethernet and Wi-Fi"
+        assert popup._selected_type == "ethernet"
+        assert popup.ids.ethernetButton.is_active is True
+        assert popup.ids.wifiButton.is_active is False
+        assert popup.ids.ethernetBox.opacity == 1
+        assert popup.ids.wifiBox.opacity == 0
+        assert popup.ids.ethernetStateLabel.text == "Connected · eth0"
+        assert popup.ids.ethernetDetailLabel.text == (
+            "Connection: Wired connection 1\nIPv4 address: 10.0.0.5"
+        )
+        assert popup.ids.ethernetActionButton.text == "Disconnect"
+        assert popup.ids.ethernetActionButton.disabled is False
+
+        popup.select_type("wifi")
+
+        assert popup._selected_type == "wifi"
+        assert popup.ids.wifiButton.is_active is True
+        assert popup.ids.ethernetButton.is_active is False
+        assert popup.ids.ethernetBox.opacity == 0
+        assert popup.ids.wifiBox.opacity == 1
+        assert popup.ids.statusLabel.text.startswith("Connected to HomeNet")
+        assert len(popup.ids.networkList.children) == 3
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_network_popup_defaults_to_wifi_when_ethernet_unplugged(kivy_app):
+    service = _FakeNetworkService()
+    popup = NetworkPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+    try:
+        assert popup._selected_type == "wifi"
+        assert popup.ids.summaryLabel.text == "Connected via Wi-Fi"
+        assert popup.ids.statusLabel.text.startswith("Connected to HomeNet")
+
+        popup.select_type("ethernet")
+
+        assert popup._selected_type == "ethernet"
+        assert popup.ids.ethernetStateLabel.text == "Unplugged · eth0"
+        assert popup.ids.ethernetDetailLabel.text == (
+            "Connection: None\nIPv4 address: None"
+        )
+        assert popup.ids.ethernetActionButton.text == "Connect"
+        assert popup.ids.ethernetActionButton.disabled is False
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_network_popup_wifi_tab_reports_wifi_while_ethernet_connected(kivy_app):
+    service = _FakeNetworkService()
+    service.ethernet = _connected_ethernet()
+    service.connected_ssid = None
+    popup = NetworkPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: popup.ids.ethernetStateLabel.text == "Connected · eth0")
+    try:
+        assert popup.ids.summaryLabel.text == "Connected via Ethernet"
+        assert popup._selected_type == "ethernet"
+
+        popup.select_type("wifi")
+
+        assert popup.ids.statusLabel.text == "Not connected to Wi-Fi."
+        assert len(popup.ids.networkList.children) == 3
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_network_popup_connects_and_disconnects_ethernet(kivy_app):
+    service = _FakeNetworkService()
+    popup = NetworkPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+    try:
+        popup.select_type("ethernet")
+        service.ethernet_gate = threading.Event()
+        popup.ids.ethernetActionButton.dispatch("on_release")
+        assert popup._busy_ethernet is True
+        popup.ids.ethernetActionButton.dispatch("on_release")
+        assert popup.ids.ethernetSpinner.active is True
+        assert popup.ids.ethernetBusyBox.height == 40
+        assert popup.ids.ethernetBusyBox.opacity == 1
+        assert popup.ids.ethernetBusyLabel.text == "Connecting Ethernet..."
+        assert popup.ids.ethernetActionButton.disabled is True
+        assert popup.ids.rescanButton.disabled is True
+        assert not service.ethernet_connected
+
+        service.ethernet_gate.set()
+        await wait_for(lambda: service.ethernet_connected == ["eth0"])
+        await wait_for(lambda: popup._busy_ethernet is False)
+        await wait_for(
+            lambda: "IPv4 address: 10.0.0.5" in popup.ids.ethernetDetailLabel.text
+        )
+        assert popup.ids.ethernetStateLabel.text == "Connected · eth0"
+        assert popup.ids.ethernetActionButton.text == "Disconnect"
+        assert popup.ids.ethernetActionButton.disabled is False
+        assert popup.ids.ethernetSpinner.active is False
+        assert popup.ids.ethernetBusyBox.height == 0
+        assert popup.ids.summaryLabel.text == "Connected via Ethernet and Wi-Fi"
+        popup.select_type("wifi")
+        assert popup.ids.rescanButton.disabled is False
+        popup.select_type("ethernet")
+
+        service.ethernet_gate = threading.Event()
+        popup.ids.ethernetActionButton.dispatch("on_release")
+        assert popup._busy_ethernet is True
+        assert popup.ids.ethernetBusyLabel.text == "Disconnecting Ethernet..."
+        service.ethernet_gate.set()
+        await wait_for(lambda: service.ethernet_disconnected == ["eth0"])
+        await wait_for(lambda: popup._busy_ethernet is False)
+        await wait_for(
+            lambda: popup.ids.ethernetStateLabel.text == "Disconnected · eth0"
+        )
+        assert popup.ids.ethernetActionButton.text == "Connect"
+        assert popup.ids.ethernetDetailLabel.text == (
+            "Connection: Wired connection 1\nIPv4 address: None"
+        )
+        assert popup.ids.summaryLabel.text == "Connected via Wi-Fi"
+    finally:
+        if service.ethernet_gate is not None:
+            service.ethernet_gate.set()
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_network_popup_ethernet_action_failure_shows_error_popup(kivy_app):
+    service = _FakeNetworkService()
+    service.ethernet_error = DeviceError("Could not connect to Ethernet: No carrier")
+    popups = []
+    popup = NetworkPopup(
+        networkService=service,
+        popupFactory=lambda *args, **kwargs: popups.append(_FakePopup(*args, **kwargs))
+        or popups[-1],
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+    try:
+        popup.select_type("ethernet")
+        popup.ids.ethernetActionButton.dispatch("on_release")
+        await wait_for(lambda: len(popups) == 1)
+        assert popups[0].message == "Could not connect to Ethernet: No carrier"
+        assert popups[0].opened
+        await wait_for(lambda: popup._busy_ethernet is False)
+        assert popup.ids.ethernetSpinner.active is False
+        assert popup.ids.ethernetBusyBox.height == 0
+        assert popup.ids.ethernetActionButton.disabled is False
+        assert popup.ids.ethernetActionButton.text == "Connect"
+        assert popup.ids.ethernetStateLabel.text == "Unplugged · eth0"
+        popup.select_type("wifi")
+        assert popup.ids.rescanButton.disabled is False
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_network_popup_wired_only_device_keeps_ethernet_option(kivy_app):
+    service = _FakeNetworkService()
+    service.capabilities_result = NetworkCapabilities(wifi=False, ethernet=True)
+    service.connected_ssid = None
+    service.ethernet = _connected_ethernet()
+    popup = NetworkPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: popup.ids.ethernetStateLabel.text == "Connected · eth0")
+    try:
+        assert popup.ids.ethernetButton.disabled is False
+        assert popup.ids.wifiButton.disabled is True
+        assert popup._selected_type == "ethernet"
+        assert popup.ids.summaryLabel.text == "Connected via Ethernet"
+        assert popup.ids.statusLabel.text == "Wi-Fi is not available on this device."
+        assert service.scan_calls == 0
+
+        popup.select_type("wifi")
+
+        assert popup._selected_type == "ethernet"
+        assert popup.ids.ethernetBox.opacity == 1
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_network_popup_wifi_only_device_disables_ethernet_option(kivy_app):
+    service = _FakeNetworkService()
+    service.capabilities_result = NetworkCapabilities(wifi=True, ethernet=False)
+    service.ethernet = None
+    popup = NetworkPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: len(popup.ids.networkList.children) == 3)
+    try:
+        assert popup.ids.ethernetButton.disabled is True
+        assert popup.ids.wifiButton.disabled is False
+        assert popup._selected_type == "wifi"
+        popup.select_type("ethernet")
+        assert popup._selected_type == "wifi"
+        assert popup.ids.ethernetBox.opacity == 0
+        assert popup.ids.wifiBox.opacity == 1
+        assert (
+            popup.ids.ethernetStateLabel.text
+            == "Ethernet is not available on this device."
+        )
+        assert popup.ids.ethernetActionButton.disabled is True
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_network_popup_wifi_scan_failure_keeps_ethernet_details(kivy_app):
+    service = _FakeNetworkService()
+    service.ethernet = _connected_ethernet()
+    service.connected_ssid = None
+    service.scan_error = DeviceError(
+        "Could not scan for Wi-Fi networks: NetworkManager is not running."
+    )
+    popup = NetworkPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(
+        lambda: popup.ids.statusLabel.text
+        == "Could not scan for Wi-Fi networks: NetworkManager is not running."
+    )
+    try:
+        assert popup._selected_type == "ethernet"
+        assert popup.ids.ethernetStateLabel.text == "Connected · eth0"
+        assert popup.ids.ethernetActionButton.disabled is False
+        assert popup.ids.summaryLabel.text == "Connected via Ethernet"
+        assert popup.ids.loadingSpinner.active is False
+        assert popup.ids.loadingBox.height == 0
+        assert not popup.ids.networkList.children
+        popup.select_type("wifi")
+        assert popup.ids.rescanButton.disabled is False
+    finally:
+        if popup in Window.children:
+            popup.close()
+
+
+@pytest.mark.asyncio
+async def test_network_popup_without_network_hardware_reports_unavailable(kivy_app):
+    service = _FakeNetworkService()
+    service.capabilities_result = NetworkCapabilities()
+    service.ethernet = None
+    service.connected_ssid = None
+    popup = NetworkPopup(
+        networkService=service,
+        popupFactory=_FakePopup,
+        rescan=False,
+    )
+    popup.open()
+    await wait_for(lambda: popup.ids.summaryLabel.text == "No network hardware found.")
+    try:
+        assert popup.ids.ethernetButton.disabled is True
+        assert popup.ids.wifiButton.disabled is True
+        assert service.scan_calls == 0
+        assert popup.ids.statusLabel.text == "Wi-Fi is not available on this device."
+        assert (
+            popup.ids.ethernetStateLabel.text
+            == "Ethernet is not available on this device."
+        )
+        assert popup.ids.ethernetActionButton.disabled is True
+        assert popup.ids.loadingSpinner.active is False
     finally:
         if popup in Window.children:
             popup.close()

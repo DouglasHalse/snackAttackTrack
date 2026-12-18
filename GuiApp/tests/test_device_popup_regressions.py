@@ -1,4 +1,4 @@
-"""Regression tests for Wi-Fi popup state, time modes and power cleanup."""
+"""Regression tests for network popup state, time modes and power cleanup."""
 
 # pylint: disable=redefined-outer-name,protected-access
 # pylint: disable=duplicate-code,too-many-instance-attributes
@@ -9,13 +9,13 @@ import pytest
 from kivy.core.window import Window
 
 from device.errors import DeviceError
-from device.network import NetworkStatus, WifiNetwork, WifiProfile
+from device.network import NetworkCapabilities, NetworkStatus, WifiNetwork, WifiProfile
 from device.system import TimeStatus
 from tests.helpers import wait_for
 from widgets.popups.devicePopups import (
     DateTimePopup,
+    NetworkPopup,
     PowerController,
-    WifiPopup,
 )
 from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
 
@@ -62,6 +62,9 @@ class _FakeNetworkService:
 
     def available(self):
         return self.available_result
+
+    def capabilities(self):
+        return NetworkCapabilities(wifi=True, ethernet=True)
 
     def status(self):
         if self.status_gate is not None:
@@ -156,13 +159,13 @@ class _FakePowerService:
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_rows_share_geometry_and_spinner_inside_row(kivy_app):
+async def test_network_popup_wifi_rows_share_geometry_and_spinner_inside_row(kivy_app):
     service = _FakeNetworkService()
     service.profiles = [
         WifiProfile("uuid-home", "preconfigured", "HomeNet"),
         WifiProfile("uuid-cafe", "Cafe"),
     ]
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=_FakePopup,
         rescan=False,
@@ -205,12 +208,12 @@ async def test_wifi_popup_rows_share_geometry_and_spinner_inside_row(kivy_app):
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_connect_scrolls_connected_row_into_view(kivy_app):
+async def test_network_popup_wifi_connect_scrolls_connected_row_into_view(kivy_app):
     service = _FakeNetworkService()
     service.extra_networks = [
         WifiNetwork(f"Far{i}", 50 - i, "WPA2") for i in range(1, 9)
     ]
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=_FakePopup,
         rescan=False,
@@ -236,10 +239,12 @@ async def test_wifi_popup_connect_scrolls_connected_row_into_view(kivy_app):
 
 
 @pytest.mark.asyncio
-async def test_wifi_popup_forgetting_connected_network_clears_connected_state(kivy_app):
+async def test_network_popup_wifi_forgetting_connected_network_clears_connected_state(
+    kivy_app,
+):
     service = _FakeNetworkService()
     service.profiles = [WifiProfile("uuid-home", "preconfigured", "HomeNet")]
-    popup = WifiPopup(
+    popup = NetworkPopup(
         networkService=service,
         popupFactory=_FakePopup,
         rescan=False,

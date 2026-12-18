@@ -116,7 +116,15 @@
             id: virtualKeyboard
             layout: "keyboards/swedishKeyboardLayout.json"
 
-<WifiPopup>:
+<NetworkTypeButton>:
+    background_normal: ''
+    background_down: ''
+    background_color: app.colors["orange_button"] if root.is_active else app.colors["button"]
+    color: 0, 0, 0, 1
+    disabled_color: 0.4, 0.4, 0.4, 1
+    font_size: 19
+
+<NetworkPopup>:
     size_hint: (0.96, 0.94)
     canvas:
         Color:
@@ -124,65 +132,152 @@
         SmoothRoundedRectangle:
             pos: self.pos
             size: self.size
-    GridLayout:
-        cols: 1
+    BoxLayout:
+        orientation: 'vertical'
         padding: 14
-        spacing: 8
+        spacing: 5
         Label:
-            text: "Wi-Fi"
+            text: "Network"
             size_hint_y: None
-            height: 32
+            height: 28
             bold: True
             font_size: 26
         Label:
-            id: statusLabel
-            text: "Looking for Wi-Fi networks..."
+            id: summaryLabel
+            text: "Checking network..."
             size_hint_y: None
-            height: 40
+            height: 24
             font_size: 19
             text_size: self.size
             halign: 'center'
             valign: 'middle'
-        BoxLayout:
-            id: loadingBox
-            orientation: 'horizontal'
-            size_hint_y: None
-            height: 64
-            spacing: 8
-            AnchorLayout:
-                size_hint_x: None
-                width: 46
-                LoadingSpinner:
-                    id: loadingSpinner
-            Label:
-                id: loadingLabel
-                text: "Looking for Wi-Fi networks..."
-                font_size: 19
-                text_size: self.size
-                halign: 'left'
-                valign: 'middle'
-        ScrollView:
-            id: networkScroll
-            do_scroll_x: False
-            GridLayout:
-                id: networkList
-                cols: 1
-                spacing: 6
-                size_hint_y: None
-                height: self.minimum_height
+            shorten: True
         GridLayout:
             rows: 1
             size_hint_y: None
-            height: 48
+            height: 40
             spacing: 10
-            DevicePopupButton:
-                id: rescanButton
-                text: "Rescan"
-                on_release: root.refresh()
-            DevicePopupButton:
-                id: closeButton
-                text: "Close"
-                on_release: root.close()
+            NetworkTypeButton:
+                id: ethernetButton
+                text: "Ethernet"
+                on_release: root.select_type("ethernet")
+            NetworkTypeButton:
+                id: wifiButton
+                text: "Wi-Fi"
+                on_release: root.select_type("wifi")
+        BoxLayout:
+            id: panelBox
+            orientation: 'vertical'
+            BoxLayout:
+                id: ethernetBox
+                orientation: 'vertical'
+                spacing: 8
+                Label:
+                    id: ethernetStateLabel
+                    text: "Checking Ethernet..."
+                    size_hint_y: None
+                    height: 34
+                    bold: True
+                    font_size: 21
+                    text_size: self.size
+                    halign: 'left'
+                    valign: 'middle'
+                    shorten: True
+                Label:
+                    id: ethernetDetailLabel
+                    text: ""
+                    size_hint_y: None
+                    height: 62
+                    font_size: 19
+                    text_size: self.size
+                    halign: 'left'
+                    valign: 'top'
+                BoxLayout:
+                    id: ethernetBusyBox
+                    orientation: 'horizontal'
+                    size_hint_y: None
+                    height: 0
+                    opacity: 0
+                    spacing: 8
+                    AnchorLayout:
+                        size_hint_x: None
+                        width: 36
+                        LoadingSpinner:
+                            id: ethernetSpinner
+                    Label:
+                        id: ethernetBusyLabel
+                        text: ""
+                        font_size: 18
+                        text_size: self.size
+                        halign: 'left'
+                        valign: 'middle'
+                GridLayout:
+                    rows: 1
+                    size_hint_y: None
+                    height: 46
+                    spacing: 10
+                    DevicePopupButton:
+                        id: ethernetActionButton
+                        text: "Connect"
+                        disabled: True
+                        on_release: root.toggle_ethernet()
+                Widget:
+            BoxLayout:
+                id: wifiBox
+                orientation: 'vertical'
+                spacing: 4
+                Label:
+                    id: statusLabel
+                    text: "Looking for Wi-Fi networks..."
+                    size_hint_y: None
+                    height: 34
+                    font_size: 19
+                    text_size: self.size
+                    halign: 'center'
+                    valign: 'middle'
+                    shorten: True
+                BoxLayout:
+                    id: loadingBox
+                    orientation: 'horizontal'
+                    size_hint_y: None
+                    height: 64
+                    spacing: 8
+                    AnchorLayout:
+                        size_hint_x: None
+                        width: 46
+                        LoadingSpinner:
+                            id: loadingSpinner
+                    Label:
+                        id: loadingLabel
+                        text: "Looking for Wi-Fi networks..."
+                        font_size: 19
+                        text_size: self.size
+                        halign: 'left'
+                        valign: 'middle'
+                ScrollView:
+                    id: networkScroll
+                    do_scroll_x: False
+                    GridLayout:
+                        id: networkList
+                        cols: 1
+                        spacing: 6
+                        size_hint_y: None
+                        height: self.minimum_height
+                GridLayout:
+                    rows: 1
+                    size_hint_y: None
+                    height: 42
+                    spacing: 10
+                    DevicePopupButton:
+                        id: rescanButton
+                        text: "Rescan"
+                        on_release: root.refresh()
+        DevicePopupButton:
+            id: closeButton
+            text: "Close"
+            size_hint_y: None
+            height: 42
+            on_release: root.close()
 
 <DeviceTimeField>:
     background_normal: ''

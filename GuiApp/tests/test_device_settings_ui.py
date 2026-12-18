@@ -9,7 +9,7 @@ from kivy.core.window import Window
 
 from device import touch as touch_module
 from device.errors import DeviceError
-from device.network import NetworkStatus
+from device.network import EthernetInterface, NetworkCapabilities, NetworkStatus
 from device.panel import PanelProfile
 from device.system import TimeStatus
 from device_settings import DeviceSettings
@@ -25,7 +25,7 @@ from widgets.deviceSettingsSection import (
     create_power_settings_section,
     select_orientation,
 )
-from widgets.popups.devicePopups import WifiPopup
+from widgets.popups.devicePopups import NetworkPopup
 
 
 class _FakeDisplayService:
@@ -51,6 +51,9 @@ class _FakeNetworkService:
     def available(self):
         return self.available_result
 
+    def capabilities(self):
+        return NetworkCapabilities(wifi=True, ethernet=True)
+
     def status(self):
         return NetworkStatus(
             available=True,
@@ -58,6 +61,7 @@ class _FakeNetworkService:
             signal=80,
             ipv4="192.168.0.83",
             wifi_enabled=True,
+            ethernet=EthernetInterface(device="eth0", state="unplugged"),
         )
 
     def scan(self, rescan=True, timeout=20):
@@ -365,7 +369,8 @@ def test_device_section_includes_brightness_and_orientation(tmp_path, kivy_app):
     orientation_row = section.deviceRows["orientation"]
     assert orientation_row.optionName == "Screen orientation"
     assert orientation_row.ids.button.text == "180°"
-    assert section.deviceRows["wifi"].optionName == "Wi-Fi"
+    assert section.deviceRows["network"].optionName == "Network"
+    assert section.deviceRows["network"].ids.button.text == "Configure"
     assert section.deviceRows["date_time"].optionName == "Date & time"
     assert section.deviceRows["system_info"].optionName == "System info"
 
@@ -469,7 +474,7 @@ def test_power_section_hides_reboot_and_shutdown_when_unavailable(tmp_path, kivy
 
 
 @pytest.mark.asyncio
-async def test_unavailable_wifi_row_is_hidden(tmp_path, kivy_app):
+async def test_unavailable_network_row_is_hidden(tmp_path, kivy_app):
     section = create_device_settings_section(
         kivy_app.screenManager.settingsManager,
         deviceSettings=DeviceSettings(str(tmp_path / "device_settings.json")),
@@ -478,11 +483,11 @@ async def test_unavailable_wifi_row_is_hidden(tmp_path, kivy_app):
         timeService=_FakeTimeService(),
         popupFactory=_FakePopup,
     )
-    assert "wifi" not in section.deviceRows
+    assert "network" not in section.deviceRows
 
 
 @pytest.mark.asyncio
-async def test_wifi_row_opens_popup(tmp_path, kivy_app):
+async def test_network_row_opens_popup(tmp_path, kivy_app):
     section = create_device_settings_section(
         kivy_app.screenManager.settingsManager,
         deviceSettings=DeviceSettings(str(tmp_path / "device_settings.json")),
@@ -493,13 +498,19 @@ async def test_wifi_row_opens_popup(tmp_path, kivy_app):
     )
     popup = None
     try:
-        section.deviceRows["wifi"].dispatch("on_option_button_released")
+        section.deviceRows["network"].dispatch("on_option_button_released")
         await wait_for(
-            lambda: any(isinstance(child, WifiPopup) for child in Window.children),
-            message="wifi popup did not open",
+            lambda: any(isinstance(child, NetworkPopup) for child in Window.children),
+            message="network popup did not open",
         )
-        popup = next(child for child in Window.children if isinstance(child, WifiPopup))
+        popup = next(
+            child for child in Window.children if isinstance(child, NetworkPopup)
+        )
         await wait_for(lambda: "Connected to HomeNet" in popup.ids.statusLabel.text)
+        assert popup.ids.ethernetButton.text == "Ethernet"
+        assert popup.ids.wifiButton.text == "Wi-Fi"
+        popup.select_type("ethernet")
+        await wait_for(lambda: popup.ids.ethernetStateLabel.text == "Unplugged · eth0")
     finally:
         if popup is not None and popup in Window.children:
             popup.close()
