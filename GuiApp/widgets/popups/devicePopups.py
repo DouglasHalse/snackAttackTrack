@@ -1,14 +1,21 @@
-"""Popups for device settings: Wi-Fi, date/time, system info and power rows."""
+"""Popups for device settings: network, date/time, system info and power rows."""
 
 # pylint: disable=too-many-lines
 
 import logging
 import re
 import threading
+from dataclasses import replace
 from typing import Callable, List, Optional
 
 from device.errors import DeviceError
-from device.network import NetworkService, NetworkStatus, WifiNetwork, WifiProfile
+from device.network import (
+    NetworkCapabilities,
+    NetworkService,
+    NetworkStatus,
+    WifiNetwork,
+    WifiProfile,
+)
 from device.system import PowerService, SystemInfoService, TimeService, TimeStatus
 from kivy.clock import Clock, mainthread
 from kivy.graphics import Color, Line
@@ -172,9 +179,13 @@ class WifiNetworkRow(FloatLayout):
             self.ids.forgetButton.opacity = 0
 
 
-class WifiPopup(ModalView):
+class NetworkTypeButton(Button):
+    is_active = BooleanProperty(False)
+
+
+class NetworkPopup(ModalView):
     # pylint: disable=too-many-instance-attributes
-    """Scan for networks, connect, and forget saved Wi-Fi profiles."""
+    """Manage the Ethernet and Wi-Fi network options through NetworkManager."""
 
     def __init__(
         self,
@@ -188,66 +199,148 @@ class WifiPopup(ModalView):
         self._popupFactory = popupFactory
         self._rescan = rescan
         self._loading = False
+        self._capabilities = NetworkCapabilities()
         self._networks: List[WifiNetwork] = []
         self._profiles: List[WifiProfile] = []
         self._status: Optional[NetworkStatus] = None
+        self._selected_type = "wifi"
+        self._type_chosen = False
         self._busy_ssid: Optional[str] = None
         self._busy_uuid: Optional[str] = None
+        self._busy_ethernet = False
+        self._wifi_error: Optional[str] = None
         self._set_loading(True, "Looking for Wi-Fi networks...")
-        self.ids.statusLabel.text = "Checking Wi-Fi..."
+        self.ids.statusLabel.text = "Checking network..."
+        self._update_type_buttons()
+        self._apply_selected_type()
         Clock.schedule_once(lambda _dt: self.refresh(), 0)
 
     def refresh(self):
-        """Reload connection status and scan for nearby networks."""
-        if self._busy_ssid or self._busy_uuid:
+        """Reload status, Ethernet details and nearby Wi-Fi networks."""
+        if self._busy_ssid or self._busy_uuid or self._busy_ethernet:
             return
         self._clear_network_list()
         self._networks = []
         if not self.networkService.available():
+            self._capabilities = NetworkCapabilities()
             self._set_loading(False)
-            self.ids.statusLabel.text = "Wi-Fi is not available on this device."
+            self._update_type_buttons()
+            self._apply_selected_type()
+            self.ids.summaryLabel.text = "Networking is not available."
+            self.ids.statusLabel.text = (
+                "NetworkManager is not available on this device."
+            )
+            self.ids.ethernetStateLabel.text = (
+                "NetworkManager is not available on this device."
+            )
+            self.ids.ethernetDetailLabel.text = ""
             self.ids.rescanButton.disabled = True
             return
         self._set_loading(True, "Looking for Wi-Fi networks...")
-        self.ids.statusLabel.text = "Checking Wi-Fi..."
+        self.ids.summaryLabel.text = "Checking network..."
+        self.ids.statusLabel.text = "Checking network..."
         threading.Thread(target=self._load_worker, daemon=True).start()
 
     def _load_worker(self):
         try:
+            capabilities = self.networkService.capabilities()
             status = self.networkService.status()
-            networks = self.networkService.scan(rescan=self._rescan)
-            profiles = self.networkService.saved_profiles()
         except (DeviceError, OSError) as error:
             self._on_load_failed(str(error))
             return
-        self._on_loaded(status, networks, profiles)
+        networks: List[WifiNetwork] = []
+        profiles: List[WifiProfile] = []
+        wifi_error = None
+        if capabilities.wifi:
+            try:
+                networks = self.networkService.scan(rescan=self._rescan)
+                profiles = self.networkService.saved_profiles()
+            except (DeviceError, OSError) as error:
+                wifi_error = str(error)
+        self._on_loaded(capabilities, status, networks, profiles, wifi_error)
 
     @mainthread
     def _on_load_failed(self, message: str):
         self._set_loading(False)
+        self.ids.summaryLabel.text = message
         self.ids.statusLabel.text = message
+        self.ids.ethernetStateLabel.text = message
+        self.ids.ethernetDetailLabel.text = ""
 
     @mainthread
-    def _on_loaded(
+    def _on_loaded(  # pylint: disable=too-many-arguments
         self,
+        capabilities: NetworkCapabilities,
         status: NetworkStatus,
         networks: List[WifiNetwork],
         profiles: List[WifiProfile],
+        wifi_error: Optional[str],
     ):
+        self._capabilities = capabilities
         self._status = status
         self._networks = networks
         self._profiles = profiles
+        self._wifi_error = wifi_error
         known = self._known_ssids(profiles)
         for network in self._networks:
             network.known = network.in_use or network.ssid in known
         self._apply_status_to_networks(status, reorder=True)
+        if not self._type_chosen:
+            self._selected_type = self._default_network_type(capabilities, status)
         self._set_loading(False)
+        self._update_type_buttons()
+        self._apply_selected_type()
         self._render_networks()
-        self.ids.statusLabel.text = self._status_text(status)
-        if not networks:
-            self.ids.statusLabel.text = (
-                f"{self.ids.statusLabel.text} No networks found."
-            ).strip()
+        self._render_ethernet()
+        self._render_statuses()
+
+    @staticmethod
+    def _default_network_type(
+        capabilities: NetworkCapabilities, status: NetworkStatus
+    ) -> str:
+        ethernet_active = bool(
+            status.ethernet is not None and status.ethernet.connected
+        )
+        if capabilities.ethernet and ethernet_active:
+            return "ethernet"
+        if capabilities.wifi:
+            return "wifi"
+        if capabilities.ethernet:
+            return "ethernet"
+        return "wifi"
+
+    def select_type(self, network_type: str):
+        """Switch the popup between the Ethernet and Wi-Fi sections."""
+        if network_type not in ("ethernet", "wifi"):
+            return
+        if not self._type_available(network_type):
+            return
+        self._type_chosen = True
+        self._selected_type = network_type
+        self._apply_selected_type()
+
+    def _type_available(self, network_type: str) -> bool:
+        if network_type == "ethernet":
+            return self._capabilities.ethernet
+        return self._capabilities.wifi
+
+    def _update_type_buttons(self):
+        self.ids.ethernetButton.disabled = not self._capabilities.ethernet
+        self.ids.wifiButton.disabled = not self._capabilities.wifi
+
+    def _apply_selected_type(self):
+        show_ethernet = self._selected_type == "ethernet"
+        for box, visible in (
+            (self.ids.ethernetBox, show_ethernet),
+            (self.ids.wifiBox, not show_ethernet),
+        ):
+            box.opacity = 1 if visible else 0
+            box.disabled = not visible
+            box.size_hint_y = 1 if visible else 0
+            if not visible:
+                box.height = 0
+        self.ids.ethernetButton.is_active = show_ethernet
+        self.ids.wifiButton.is_active = not show_ethernet
 
     @staticmethod
     def _known_ssids(profiles: List[WifiProfile]) -> set:
@@ -309,6 +402,76 @@ class WifiPopup(ModalView):
                 row.set_busy("Forgetting...")
             self.ids.networkList.add_widget(row)
 
+    def _render_ethernet(self):
+        if self._status is None:
+            self._update_ethernet_action_enabled()
+            return
+        ethernet = self._status.ethernet
+        if not self._capabilities.ethernet:
+            self.ids.ethernetStateLabel.text = (
+                "Ethernet is not available on this device."
+            )
+            self.ids.ethernetDetailLabel.text = ""
+            self._update_ethernet_action_enabled()
+            return
+        if ethernet is None:
+            self.ids.ethernetStateLabel.text = "No Ethernet interface found."
+            self.ids.ethernetDetailLabel.text = ""
+            self._update_ethernet_action_enabled()
+            return
+        self.ids.ethernetStateLabel.text = f"{ethernet.state_label} · {ethernet.device}"
+        self.ids.ethernetDetailLabel.text = "\n".join(
+            [
+                f"Connection: {ethernet.connection or 'None'}",
+                f"IPv4 address: {ethernet.ipv4 or 'None'}",
+            ]
+        )
+        if not self._busy_ethernet:
+            self.ids.ethernetActionButton.text = (
+                "Disconnect" if ethernet.connected else "Connect"
+            )
+        self._update_ethernet_action_enabled()
+
+    def _render_statuses(self):
+        self.ids.summaryLabel.text = self._summary_text(self._status)
+        text = self._wifi_status_text()
+        if (
+            self._capabilities.wifi
+            and self._wifi_error is None
+            and self._status is not None
+            and not self._networks
+        ):
+            text = f"{text} No networks found."
+        self.ids.statusLabel.text = text
+
+    def _summary_text(self, status: Optional[NetworkStatus]) -> str:
+        if status is None:
+            return "Checking network..."
+        ethernet = status.ethernet
+        ethernet_up = bool(ethernet is not None and ethernet.connected)
+        wifi_up = bool(status.connected_ssid)
+        if ethernet_up and wifi_up:
+            return "Connected via Ethernet and Wi-Fi"
+        if ethernet_up:
+            return "Connected via Ethernet"
+        if wifi_up:
+            return "Connected via Wi-Fi"
+        if not self._capabilities.any:
+            return "No network hardware found."
+        return "Not connected"
+
+    def _wifi_status_text(self) -> str:
+        if not self._capabilities.wifi:
+            return "Wi-Fi is not available on this device."
+        if self._wifi_error:
+            return self._wifi_error
+        status = self._status
+        if status is not None and status.connected_ssid:
+            signal = f" · {status.signal}%" if status.signal is not None else ""
+            address = f" · {status.ipv4}" if status.ipv4 else ""
+            return f"Connected to {status.connected_ssid}{signal}{address}"
+        return "Not connected to Wi-Fi."
+
     def _scroll_to_top(self, *_args):
         self.ids.networkScroll.scroll_y = 1.0
 
@@ -321,11 +484,99 @@ class WifiPopup(ModalView):
         if message is not None:
             self.ids.loadingLabel.text = message
         self._update_rescan_enabled()
+        self._update_ethernet_action_enabled()
 
     def _update_rescan_enabled(self):
         self.ids.rescanButton.disabled = (
-            self._loading or bool(self._busy_ssid) or bool(self._busy_uuid)
+            self._loading
+            or bool(self._busy_ssid)
+            or bool(self._busy_uuid)
+            or self._busy_ethernet
         )
+
+    def _update_ethernet_action_enabled(self):
+        ethernet = self._status.ethernet if self._status is not None else None
+        enabled = (
+            self._capabilities.ethernet
+            and ethernet is not None
+            and not self._busy_ethernet
+            and not self._loading
+        )
+        self.ids.ethernetActionButton.disabled = not enabled
+
+    def _set_ethernet_busy(self, busy: bool, text: Optional[str] = None):
+        self._busy_ethernet = busy
+        self.ids.ethernetBusyBox.height = 40 if busy else 0
+        self.ids.ethernetBusyBox.opacity = 1 if busy else 0
+        self.ids.ethernetBusyBox.disabled = not busy
+        self.ids.ethernetSpinner.active = busy
+        if text is not None:
+            self.ids.ethernetBusyLabel.text = text
+        self._update_ethernet_action_enabled()
+
+    def toggle_ethernet(self):
+        """Connect or disconnect the primary wired interface."""
+        if self._loading or self._busy_ethernet or self._busy_ssid or self._busy_uuid:
+            return
+        ethernet = self._status.ethernet if self._status is not None else None
+        if not self._capabilities.ethernet or ethernet is None:
+            return
+        action = "disconnect" if ethernet.connected else "connect"
+        self._start_ethernet_action(action, ethernet.device)
+
+    def _start_ethernet_action(self, action: str, device: str):
+        label = (
+            "Disconnecting Ethernet..."
+            if action == "disconnect"
+            else "Connecting Ethernet..."
+        )
+        self._set_ethernet_busy(True, label)
+        self._update_rescan_enabled()
+        threading.Thread(
+            target=self._ethernet_worker, args=(action, device), daemon=True
+        ).start()
+
+    def _ethernet_worker(self, action: str, device: str):
+        try:
+            if action == "disconnect":
+                self.networkService.disconnect_ethernet(device)
+            else:
+                self.networkService.connect_ethernet(device)
+        except (DeviceError, OSError) as error:
+            self._on_ethernet_failed(str(error))
+            return
+        self._on_ethernet_action_done(action, device)
+
+    @mainthread
+    def _on_ethernet_failed(self, message: str):
+        self._set_ethernet_busy(False)
+        self._update_rescan_enabled()
+        self._render_ethernet()
+        self._popupFactory(message).open()
+
+    @mainthread
+    def _on_ethernet_action_done(self, action: str, device: str):
+        self._set_ethernet_busy(False)
+        status = self._status
+        if (
+            status is not None
+            and status.ethernet is not None
+            and status.ethernet.device == device
+        ):
+            if action == "disconnect":
+                ethernet = replace(status.ethernet, state="disconnected", ipv4=None)
+                self._status = replace(
+                    status, ethernet=ethernet, ethernet_connected=False
+                )
+            else:
+                ethernet = replace(status.ethernet, state="connected")
+                self._status = replace(
+                    status, ethernet=ethernet, ethernet_connected=True
+                )
+        self._render_ethernet()
+        self._render_statuses()
+        self._update_rescan_enabled()
+        self._refresh_status_silently()
 
     def _mark_ssid_busy(self, ssid: str, text: str):
         for row in self.ids.networkList.children:
@@ -341,21 +592,18 @@ class WifiPopup(ModalView):
             ):
                 row.set_busy(text)
 
-    def _status_text(self, status: NetworkStatus) -> str:
-        if status.connected_ssid:
-            signal = f" · {status.signal}%" if status.signal is not None else ""
-            address = f" · {status.ipv4}" if status.ipv4 else ""
-            return f"Connected to {status.connected_ssid}{signal}{address}"
-        if status.ethernet_connected:
-            return "No Wi-Fi connection (Ethernet connected)."
-        return "Not connected to Wi-Fi."
-
     def _clear_network_list(self):
         for child in list(self.ids.networkList.children):
             self.ids.networkList.remove_widget(child)
 
     def select_network(self, network: WifiNetwork):
-        if network.in_use or self._busy_ssid or self._busy_uuid or self._loading:
+        if (
+            network.in_use
+            or self._busy_ssid
+            or self._busy_uuid
+            or self._busy_ethernet
+            or self._loading
+        ):
             return
         if network.security:
             popup = WifiPasswordPopup(
@@ -369,7 +617,7 @@ class WifiPopup(ModalView):
             self.connect_network(network, None)
 
     def connect_network(self, network: WifiNetwork, password: Optional[str]):
-        if self._busy_ssid or self._busy_uuid:
+        if self._busy_ssid or self._busy_uuid or self._busy_ethernet:
             return
         self._busy_ssid = network.ssid
         self._mark_ssid_busy(network.ssid, "Connecting...")
@@ -394,40 +642,33 @@ class WifiPopup(ModalView):
         self._busy_ssid = None
         self._mark_ssid_busy(ssid, "")
         self._update_rescan_enabled()
-        self.ids.statusLabel.text = (
-            self._status_text(self._status)
-            if self._status is not None
-            else "Not connected to Wi-Fi."
-        )
+        self.ids.statusLabel.text = self._wifi_status_text()
         self._popupFactory(message).open()
 
     @mainthread
     def _on_connected(self, ssid: str):
         self._busy_ssid = None
         target = next((net for net in self._networks if net.ssid == ssid), None)
+        base = (
+            self._status if self._status is not None else NetworkStatus(available=True)
+        )
         if target is not None:
             target.known = True
-            self._status = NetworkStatus(
-                available=True,
-                connected_ssid=ssid,
-                signal=target.signal,
-                ipv4=None,
-                wifi_enabled=self._status.wifi_enabled if self._status else True,
-                ethernet_connected=(
-                    self._status.ethernet_connected if self._status else False
-                ),
-            )
+            signal = target.signal
         else:
-            self._status = NetworkStatus(available=True, connected_ssid=ssid)
+            signal = None
+        self._status = replace(
+            base, available=True, connected_ssid=ssid, signal=signal, ipv4=None
+        )
         self._apply_status_to_networks(self._status, reorder=True)
         self._render_networks()
-        self.ids.statusLabel.text = self._status_text(self._status)
+        self._render_statuses()
         self._update_rescan_enabled()
         Clock.schedule_once(self._scroll_to_top, 0)
         self._refresh_status_silently(expected_ssid=ssid)
 
     def confirm_forget(self, profile: WifiProfile):
-        if self._busy_ssid or self._busy_uuid:
+        if self._busy_ssid or self._busy_uuid or self._busy_ethernet:
             return
         popup = RemoveConfirmationPopup(
             question_text=f"Forget Wi-Fi network '{profile.display_name}'?",
@@ -437,7 +678,7 @@ class WifiPopup(ModalView):
         popup.open()
 
     def forget_profile(self, profile: WifiProfile):
-        if self._busy_ssid or self._busy_uuid:
+        if self._busy_ssid or self._busy_uuid or self._busy_ethernet:
             return
         self._busy_uuid = profile.uuid
         self._mark_profile_busy(profile.uuid, "Forgetting...")
@@ -460,11 +701,7 @@ class WifiPopup(ModalView):
         self._busy_uuid = None
         self._mark_profile_busy(uuid, "")
         self._update_rescan_enabled()
-        self.ids.statusLabel.text = (
-            self._status_text(self._status)
-            if self._status is not None
-            else "Not connected to Wi-Fi."
-        )
+        self.ids.statusLabel.text = self._wifi_status_text()
         self._popupFactory(message).open()
 
     @mainthread
@@ -481,13 +718,9 @@ class WifiPopup(ModalView):
             if network.ssid in names:
                 network.known = False
                 network.in_use = False
-        if was_connected:
-            self._status = NetworkStatus(
-                available=True,
-                wifi_enabled=(self._status.wifi_enabled if self._status else True),
-                ethernet_connected=(
-                    self._status.ethernet_connected if self._status else False
-                ),
+        if was_connected and self._status is not None:
+            self._status = replace(
+                self._status, connected_ssid=None, signal=None, ipv4=None
             )
         self._render_networks()
         self.ids.statusLabel.text = f"Forgot {profile.display_name}."
@@ -516,7 +749,7 @@ class WifiPopup(ModalView):
         profiles: List[WifiProfile],
         expected_ssid: Optional[str],
     ):
-        if self._loading or self._busy_ssid or self._busy_uuid:
+        if self._loading or self._busy_ssid or self._busy_uuid or self._busy_ethernet:
             return
         if expected_ssid and status.connected_ssid != expected_ssid:
             return
@@ -527,7 +760,8 @@ class WifiPopup(ModalView):
             network.known = network.in_use or network.ssid in known
         self._apply_status_to_networks(status, reorder=True)
         self._render_networks()
-        self.ids.statusLabel.text = self._status_text(status)
+        self._render_ethernet()
+        self._render_statuses()
 
     def close(self):
         self.dismiss()

@@ -1,6 +1,6 @@
-"""Tests for the NetworkManager (nmcli) Wi-Fi service."""
+"""Tests for the NetworkManager (nmcli) network service."""
 
-# pylint: disable=duplicate-code
+# pylint: disable=duplicate-code,too-many-lines
 
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
@@ -9,6 +9,8 @@ import pytest
 
 from device.errors import DeviceError
 from device.network import (
+    EthernetInterface,
+    NetworkCapabilities,
     NetworkService,
     NetworkStatus,
     WifiNetwork,
@@ -114,6 +116,7 @@ def test_status_parses_connected_wifi_and_ipv4():
         ipv4="192.168.0.83",
         wifi_enabled=True,
         ethernet_connected=False,
+        ethernet=EthernetInterface(device="eth0", state="unavailable"),
     )
     assert runner.calls[0].args == (
         "nmcli",
@@ -173,6 +176,12 @@ def test_status_parses_ethernet_connection_and_disabled_radio():
         ipv4="10.0.0.5",
         wifi_enabled=False,
         ethernet_connected=True,
+        ethernet=EthernetInterface(
+            device="eth0",
+            state="connected",
+            connection="Wired connection 1",
+            ipv4="10.0.0.5",
+        ),
     )
 
 
@@ -698,4 +707,402 @@ def test_forget_unavailable_raises_device_error():
 
     with pytest.raises(DeviceError, match="not available"):
         service.forget("abc-123")
+    assert not runner.calls
+
+
+def test_capabilities_detects_wifi_and_ethernet():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stdout=(
+            "wlan0:wifi:connected:HomeNet\n"
+            "eth0:ethernet:connected:Wired connection 1\n"
+            "lo:loopback:unmanaged:\n"
+        ),
+    )
+
+    capabilities = service.capabilities()
+
+    assert capabilities == NetworkCapabilities(wifi=True, ethernet=True)
+    assert capabilities.any is True
+    assert runner.calls[0].args == (
+        "nmcli",
+        "-t",
+        "-f",
+        "DEVICE,TYPE,STATE,CONNECTION",
+        "device",
+        "status",
+    )
+
+
+def test_capabilities_keeps_ethernet_on_wired_only_device():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stdout=(
+            "eth0:ethernet:connected:Wired connection 1\n" "lo:loopback:unmanaged:\n"
+        ),
+    )
+
+    capabilities = service.capabilities()
+
+    assert capabilities == NetworkCapabilities(wifi=False, ethernet=True)
+    assert capabilities.any is True
+
+
+def test_capabilities_detects_wifi_only_device():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stdout="wlan0:wifi:connected:HomeNet\nlo:loopback:unmanaged:\n",
+    )
+
+    assert service.capabilities() == NetworkCapabilities(wifi=True, ethernet=False)
+
+
+def test_capabilities_without_nmcli_returns_no_interfaces():
+    service, runner = make_service(available=False)
+
+    capabilities = service.capabilities()
+
+    assert capabilities == NetworkCapabilities()
+    assert capabilities.any is False
+    assert not runner.calls
+
+
+def test_capabilities_keeps_both_options_when_status_query_fails():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stderr="Error: NetworkManager is not running.",
+        returncode=1,
+    )
+
+    assert service.capabilities() == NetworkCapabilities(wifi=True, ethernet=True)
+
+
+def test_status_parses_connected_ethernet_details_with_escaped_connection():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stdout=(
+            "wlan0:wifi:disconnected:\n" "eth0:ethernet:connected:Wired\\: Office\n"
+        ),
+    )
+    runner.on(("device", "wifi", "list"), stdout="")
+    runner.on(
+        ("device", "show"),
+        stdout=(
+            "GENERAL.DEVICE:wlan0\n"
+            "GENERAL.DEVICE:eth0\n"
+            "IP4.ADDRESS[1]:192.168.10.4/24\n"
+            "IP4.ADDRESS[2]:169.254.1.2/16\n"
+        ),
+    )
+    runner.on(("radio", "wifi"), stdout="enabled\n")
+
+    status = service.status()
+
+    assert status.ethernet == EthernetInterface(
+        device="eth0",
+        state="connected",
+        connection="Wired: Office",
+        ipv4="192.168.10.4",
+    )
+    assert status.ethernet.connected is True
+    assert status.ethernet.state_label == "Connected"
+    assert status.ethernet_connected is True
+    assert status.ipv4 == "192.168.10.4"
+
+
+def test_status_parses_unplugged_ethernet_state():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stdout="wlan0:wifi:disconnected:\neth0:ethernet:unplugged:\n",
+    )
+    runner.on(("device", "wifi", "list"), stdout="")
+    runner.on(("device", "show"), stdout="GENERAL.DEVICE:eth0\n")
+    runner.on(("radio", "wifi"), stdout="enabled\n")
+
+    status = service.status()
+
+    assert status.ethernet == EthernetInterface(device="eth0", state="unplugged")
+    assert status.ethernet.connected is False
+    assert status.ethernet.state_label == "Unplugged"
+    assert status.ethernet_connected is False
+    assert status.ipv4 is None
+
+
+def test_status_ethernet_connected_without_ipv4_address():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stdout="eth0:ethernet:connected:Wired connection 1\n",
+    )
+    runner.on(("device", "wifi", "list"), stdout="")
+    runner.on(("device", "show"), stdout="GENERAL.DEVICE:eth0\n")
+    runner.on(("radio", "wifi"), stdout="disabled\n")
+
+    status = service.status()
+
+    assert status.ethernet == EthernetInterface(
+        device="eth0", state="connected", connection="Wired connection 1"
+    )
+    assert status.ethernet.ipv4 is None
+    assert status.ethernet_connected is True
+    assert status.ipv4 is None
+
+
+def test_status_prefers_connected_ethernet_when_multiple_interfaces():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stdout=(
+            "eth0:ethernet:unplugged:\n"
+            "eth1:ethernet:connected:USB Ethernet\n"
+            "wlan0:wifi:disconnected:\n"
+        ),
+    )
+    runner.on(("device", "wifi", "list"), stdout="")
+    runner.on(
+        ("device", "show"),
+        stdout=(
+            "GENERAL.DEVICE:eth0\n"
+            "GENERAL.DEVICE:eth1\n"
+            "IP4.ADDRESS[1]:172.20.0.8/24\n"
+        ),
+    )
+    runner.on(("radio", "wifi"), stdout="enabled\n")
+
+    status = service.status()
+
+    assert status.ethernet.device == "eth1"
+    assert status.ethernet.connection == "USB Ethernet"
+    assert status.ethernet.ipv4 == "172.20.0.8"
+    assert status.ipv4 == "172.20.0.8"
+    assert status.ethernet_connected is True
+
+
+def test_status_without_ethernet_interface_leaves_ethernet_details_empty():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stdout="wlan0:wifi:connected:HomeNet\n",
+    )
+    runner.on(("device", "wifi", "list"), stdout="*:HomeNet:70:WPA2\n")
+    runner.on(
+        ("device", "show"),
+        stdout="GENERAL.DEVICE:wlan0\nIP4.ADDRESS[1]:192.168.0.20/24\n",
+    )
+    runner.on(("radio", "wifi"), stdout="enabled\n")
+
+    status = service.status()
+
+    assert status.ethernet is None
+    assert status.ethernet_connected is False
+    assert status.connected_ssid == "HomeNet"
+
+
+def test_status_blank_ethernet_state_falls_back_to_unknown():
+    service, runner = make_service()
+    runner.on(("device", "status"), stdout="eth0:ethernet::\n")
+    runner.on(("device", "wifi", "list"), stdout="")
+    runner.on(("device", "show"), stdout="")
+    runner.on(("radio", "wifi"), stdout="enabled\n")
+
+    status = service.status()
+
+    assert status.ethernet == EthernetInterface(device="eth0", state="unknown")
+    assert status.ethernet.state_label == "Unknown"
+
+
+@pytest.mark.parametrize(
+    "state,expected",
+    [
+        ("connected", "Connected"),
+        ("disconnected", "Disconnected"),
+        ("unplugged", "Unplugged"),
+        ("unavailable", "Unavailable"),
+        ("unmanaged", "Unmanaged"),
+        ("connecting (getting IP configuration)", "Connecting"),
+        ("", "Unknown"),
+        ("custom-state", "Custom-state"),
+    ],
+)
+def test_ethernet_state_label_variants(state, expected):
+    assert EthernetInterface(device="eth0", state=state).state_label == expected
+
+
+def test_connect_ethernet_uses_explicit_device_and_timeout():
+    service, runner = make_service()
+    runner.on(("device", "connect"), stdout="Connection successfully activated")
+
+    result = service.connect_ethernet("eth0", timeout=30)
+
+    assert result is None
+    call = runner.calls[0]
+    assert call.args == ("nmcli", "--wait", "30", "device", "connect", "eth0")
+    assert call.timeout == 40
+    assert call.stdin_text is None
+
+
+def test_connect_ethernet_resolves_primary_device_when_omitted():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stdout=(
+            "wlan0:wifi:connected:HomeNet\n"
+            "eth0:ethernet:unplugged:\n"
+            "eth1:ethernet:connected:USB Ethernet\n"
+        ),
+    )
+    runner.on(("device", "connect"), stdout="ok")
+
+    service.connect_ethernet()
+
+    assert runner.calls[0].args == (
+        "nmcli",
+        "-t",
+        "-f",
+        "DEVICE,TYPE,STATE,CONNECTION",
+        "device",
+        "status",
+    )
+    assert runner.calls[1].args == (
+        "nmcli",
+        "--wait",
+        "45",
+        "device",
+        "connect",
+        "eth1",
+    )
+    assert runner.calls[1].timeout == 55
+
+
+def test_connect_ethernet_treats_blank_device_as_unspecified():
+    service, runner = make_service()
+    runner.on(("device", "status"), stdout="eth0:ethernet:unplugged:\n")
+    runner.on(("device", "connect"), stdout="ok")
+
+    service.connect_ethernet("   ")
+
+    assert runner.calls[1].args[-1] == "eth0"
+
+
+def test_connect_ethernet_without_ethernet_interface_raises():
+    service, runner = make_service()
+    runner.on(("device", "status"), stdout="wlan0:wifi:connected:HomeNet\n")
+
+    with pytest.raises(DeviceError, match="Ethernet is not available"):
+        service.connect_ethernet()
+    assert len(runner.calls) == 1
+
+
+def test_connect_ethernet_unavailable_raises_device_error():
+    service, runner = make_service(available=False)
+
+    with pytest.raises(DeviceError, match="not available"):
+        service.connect_ethernet("eth0")
+    assert not runner.calls
+
+
+@pytest.mark.parametrize(
+    "returncode,stdout,stderr,expected",
+    [
+        (124, "", "Timed out after 60 seconds", "Connecting to Ethernet timed out."),
+        (3, "", "Error: Timeout expired.", "Connecting to Ethernet timed out."),
+        (
+            4,
+            "",
+            "Error: Connection activation failed: No suitable device found",
+            "Could not connect to Ethernet: Connection activation failed: "
+            "No suitable device found",
+        ),
+        (
+            4,
+            "Error: Device 'eth0' not found.",
+            "",
+            "Could not connect to Ethernet: Device 'eth0' not found.",
+        ),
+        (4, "", "", "Could not connect to Ethernet."),
+    ],
+)
+def test_connect_ethernet_maps_failures_to_friendly_errors(
+    returncode, stdout, stderr, expected
+):
+    service, runner = make_service()
+    runner.on(
+        ("device", "connect"),
+        stdout=stdout,
+        stderr=stderr,
+        returncode=returncode,
+    )
+
+    with pytest.raises(DeviceError) as excinfo:
+        service.connect_ethernet("eth0")
+
+    assert str(excinfo.value) == expected
+    assert all("--ask" not in arg for arg in runner.calls[0].args)
+
+
+def test_disconnect_ethernet_uses_device():
+    service, runner = make_service()
+    runner.on(("device", "disconnect"), stdout="Device disconnected")
+
+    result = service.disconnect_ethernet("eth0")
+
+    assert result is None
+    call = runner.calls[0]
+    assert call.args == ("nmcli", "device", "disconnect", "eth0")
+    assert call.stdin_text is None
+
+
+def test_disconnect_ethernet_resolves_primary_device_when_omitted():
+    service, runner = make_service()
+    runner.on(
+        ("device", "status"),
+        stdout="eth0:ethernet:connected:Wired connection 1\n",
+    )
+    runner.on(("device", "disconnect"), stdout="ok")
+
+    service.disconnect_ethernet()
+
+    assert runner.calls[1].args == ("nmcli", "device", "disconnect", "eth0")
+
+
+@pytest.mark.parametrize(
+    "stderr,expected",
+    [
+        (
+            "Error: Device 'eth0' not found.",
+            "Could not disconnect Ethernet: Device 'eth0' not found.",
+        ),
+        ("", "Could not disconnect Ethernet."),
+    ],
+)
+def test_disconnect_ethernet_failure_includes_detail(stderr, expected):
+    service, runner = make_service()
+    runner.on(("device", "disconnect"), stderr=stderr, returncode=1)
+
+    with pytest.raises(DeviceError) as excinfo:
+        service.disconnect_ethernet("eth0")
+
+    assert str(excinfo.value) == expected
+
+
+def test_disconnect_ethernet_without_ethernet_interface_raises():
+    service, runner = make_service()
+    runner.on(("device", "status"), stdout="wlan0:wifi:connected:HomeNet\n")
+
+    with pytest.raises(DeviceError, match="Ethernet is not available"):
+        service.disconnect_ethernet()
+    assert len(runner.calls) == 1
+
+
+def test_disconnect_ethernet_unavailable_raises_device_error():
+    service, runner = make_service(available=False)
+
+    with pytest.raises(DeviceError, match="not available"):
+        service.disconnect_ethernet("eth0")
     assert not runner.calls

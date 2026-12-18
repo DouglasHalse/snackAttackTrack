@@ -1,4 +1,4 @@
-"""NetworkManager (nmcli) Wi-Fi service used by device settings."""
+"""NetworkManager (nmcli) network service used by device settings."""
 
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Set, Tuple
@@ -7,6 +7,15 @@ from device.errors import DeviceError
 from device.runner import CommandResult, CommandRunner
 
 WIFI_UNAVAILABLE = "Wi-Fi is not available on this device"
+ETHERNET_UNAVAILABLE = "Ethernet is not available on this device"
+
+_ETHERNET_STATE_LABELS = {
+    "connected": "Connected",
+    "disconnected": "Disconnected",
+    "unplugged": "Unplugged",
+    "unavailable": "Unavailable",
+    "unmanaged": "Unmanaged",
+}
 
 
 @dataclass
@@ -19,6 +28,41 @@ class WifiNetwork:
 
 
 @dataclass
+class EthernetInterface:
+    """State NetworkManager reports for one wired interface."""
+
+    device: str
+    state: str
+    connection: str = ""
+    ipv4: Optional[str] = None
+
+    @property
+    def connected(self) -> bool:
+        return self.state == "connected"
+
+    @property
+    def state_label(self) -> str:
+        """Human-facing state, tolerating nmcli's detailed state strings."""
+        state = (self.state or "").strip()
+        if not state:
+            return "Unknown"
+        base = state.split(" (", 1)[0]
+        return _ETHERNET_STATE_LABELS.get(base, base[:1].upper() + base[1:])
+
+
+@dataclass
+class NetworkCapabilities:
+    """Interface types present on this device according to NetworkManager."""
+
+    wifi: bool = False
+    ethernet: bool = False
+
+    @property
+    def any(self) -> bool:
+        return self.wifi or self.ethernet
+
+
+@dataclass
 class NetworkStatus:
     available: bool
     connected_ssid: Optional[str] = None
@@ -26,6 +70,7 @@ class NetworkStatus:
     ipv4: Optional[str] = None
     wifi_enabled: Optional[bool] = None
     ethernet_connected: bool = False
+    ethernet: Optional[EthernetInterface] = None
 
 
 @dataclass
@@ -141,6 +186,30 @@ def _parse_device_status(output: str) -> List[Dict[str, str]]:
     return rows
 
 
+def _primary_ethernet_row(rows: List[Dict[str, str]]) -> Optional[Dict[str, str]]:
+    """Pick the wired interface to show: an active one wins over idle ones."""
+    ethernet_rows = [row for row in rows if row["type"] == "ethernet"]
+    for row in ethernet_rows:
+        if row["state"] == "connected":
+            return row
+    return ethernet_rows[0] if ethernet_rows else None
+
+
+def _build_ethernet_interface(
+    row: Optional[Dict[str, str]], addresses: Dict[str, str]
+) -> Optional[EthernetInterface]:
+    if row is None:
+        return None
+    state = row["state"] or "unknown"
+    address = addresses.get(row["device"]) if state == "connected" else None
+    return EthernetInterface(
+        device=row["device"],
+        state=state,
+        connection=row["connection"],
+        ipv4=address,
+    )
+
+
 def _store_address(addresses: Dict[str, str], device: str, value: str) -> None:
     address = value.strip().split("/")[0].strip()
     if address and device not in addresses:
@@ -184,13 +253,31 @@ def _parse_wifi_enabled(output: str) -> Optional[bool]:
 
 
 class NetworkService:
-    """Query and manage Wi-Fi through NetworkManager's nmcli."""
+    """Query and manage wired and wireless connections through nmcli."""
 
     def __init__(self, runner: Optional[CommandRunner] = None):
         self.runner = runner if runner is not None else CommandRunner()
 
     def available(self) -> bool:
         return self.runner.which("nmcli") is not None
+
+    def capabilities(self) -> NetworkCapabilities:
+        """Report whether NetworkManager sees Wi-Fi and/or Ethernet hardware."""
+        if not self.available():
+            return NetworkCapabilities()
+        result = self.runner.run(
+            ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"]
+        )
+        if not result.ok:
+            # nmcli exists but the query failed (e.g. NetworkManager is down):
+            # keep both options so the popup can surface the failure.
+            return NetworkCapabilities(wifi=True, ethernet=True)
+        rows = _parse_device_status(result.stdout)
+        types = {row["type"] for row in rows}
+        return NetworkCapabilities(
+            wifi="wifi" in types,
+            ethernet="ethernet" in types,
+        )
 
     def status(self) -> NetworkStatus:
         if not self.available():
@@ -226,24 +313,22 @@ class NetworkService:
             ),
             None,
         )
-        ethernet_row = next(
-            (
-                row
-                for row in rows
-                if row["type"] == "ethernet" and row["state"] == "connected"
-            ),
-            None,
-        )
+        ethernet_row = _primary_ethernet_row(rows)
         wifi_rows = _parse_wifi_rows(wifi_output)
         connected_ssid, signal = _connected_wifi_info(wifi_rows, wifi_row)
         addresses = _parse_ipv4_addresses(address_output)
+        ethernet = _build_ethernet_interface(ethernet_row, addresses)
+        connected_ethernet_row = (
+            ethernet_row if ethernet is not None and ethernet.connected else None
+        )
         return NetworkStatus(
             available=True,
             connected_ssid=connected_ssid,
             signal=signal,
-            ipv4=_select_ipv4(addresses, wifi_row, ethernet_row),
+            ipv4=_select_ipv4(addresses, wifi_row, connected_ethernet_row),
             wifi_enabled=_parse_wifi_enabled(radio_output),
-            ethernet_connected=ethernet_row is not None,
+            ethernet_connected=ethernet is not None and ethernet.connected,
+            ethernet=ethernet,
         )
 
     def scan(self, rescan: bool = True, timeout: int = 20) -> List[WifiNetwork]:
@@ -370,6 +455,41 @@ class NetworkService:
             raise DeviceError(f"Could not forget Wi-Fi network: {detail}")
         raise DeviceError("Could not forget Wi-Fi network.")
 
+    def connect_ethernet(self, device: Optional[str] = None, timeout: int = 45) -> None:
+        """Activate an Ethernet interface with NetworkManager's default profile."""
+        target = self._resolve_ethernet_device(device)
+        result = self.runner.run(
+            ["nmcli", "--wait", str(timeout), "device", "connect", target],
+            timeout=timeout + 10,
+        )
+        if result.ok:
+            return
+        raise DeviceError(self._ethernet_error("connect", result))
+
+    def disconnect_ethernet(self, device: Optional[str] = None) -> None:
+        """Disconnect the active connection on an Ethernet interface."""
+        target = self._resolve_ethernet_device(device)
+        result = self.runner.run(["nmcli", "device", "disconnect", target])
+        if result.ok:
+            return
+        raise DeviceError(self._ethernet_error("disconnect", result))
+
+    def _resolve_ethernet_device(self, device: Optional[str]) -> str:
+        if not self.available():
+            raise DeviceError(ETHERNET_UNAVAILABLE)
+        target = (device or "").strip()
+        if target:
+            return target
+        result = self.runner.run(
+            ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"]
+        )
+        row = _primary_ethernet_row(
+            _parse_device_status(result.stdout if result.ok else "")
+        )
+        if row is None or not row["device"]:
+            raise DeviceError(ETHERNET_UNAVAILABLE)
+        return row["device"]
+
     def _run_quiet(self, args: Sequence[str]) -> str:
         result = self.runner.run(args)
         return result.stdout if result.ok else ""
@@ -401,6 +521,21 @@ class NetworkService:
         if detail:
             return f"Could not connect to Wi-Fi: {detail}"
         return "Could not connect to Wi-Fi."
+
+    @staticmethod
+    def _ethernet_error(action: str, result: CommandResult) -> str:
+        combined = f"{result.stderr}\n{result.stdout}".lower()
+        if action == "connect" and (
+            result.returncode in (124, 3)
+            or "timed out" in combined
+            or "timeout expired" in combined
+        ):
+            return "Connecting to Ethernet timed out."
+        verb = "connect to" if action == "connect" else "disconnect"
+        detail = _result_detail(result)
+        if detail:
+            return f"Could not {verb} Ethernet: {detail}"
+        return f"Could not {verb} Ethernet."
 
 
 def _connected_wifi_info(
