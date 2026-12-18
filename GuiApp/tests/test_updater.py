@@ -4,12 +4,15 @@
 
 import io
 import json
+import os
 import tarfile
 import urllib.error
 
 import pytest
 
+from device import updater as updater_module
 from device.runner import CommandResult
+from device.update_state import mark_update_healthy
 from device.updater import (
     ReleaseInfo,
     UpdateError,
@@ -45,13 +48,22 @@ class FakeOpener:
 
 
 class FakeRunner:
-    def __init__(self, result=None):
+    def __init__(self, result=None, on_run=None):
         self.calls = []
         self.result = result or CommandResult(("pip",), 0, "", "")
+        self.on_run = on_run
 
     def run(self, args, timeout=15, env=None, stdin_text=None):
         self.calls.append((tuple(str(arg) for arg in args), timeout, env))
+        if self.on_run is not None:
+            self.on_run(args)
         return self.result
+
+
+def venv_python_path(venv_dir):
+    if os.name == "nt":
+        return venv_dir / "Scripts" / "python.exe"
+    return venv_dir / "bin" / "python"
 
 
 def make_project(root, version="1.0.0"):
@@ -66,6 +78,11 @@ def make_project(root, version="1.0.0"):
     (root / "requirements-raspberry-pi.txt").write_bytes(
         b"-r requirements.txt\nspidev\n"
     )
+    venv = root / "venv"
+    python_path = venv_python_path(venv)
+    python_path.parent.mkdir(parents=True)
+    python_path.write_bytes(b"venv-python")
+    (venv / "old-venv-marker").write_text("old", encoding="utf-8")
     (root / "database.db").write_bytes(b"database-data")
     (root / "settings.json").write_bytes(b'{"setting": 1}\n')
     (root / "device_settings.json").write_bytes(b'{"rotation": 180}\n')
@@ -81,6 +98,7 @@ def make_release_tarball(
     requirements=None,
     missing=(),
     extra_members=(),
+    extra_files=None,
 ):
     requirements = requirements or "kivy[base]\n"
     files = {
@@ -90,6 +108,7 @@ def make_release_tarball(
         "requirements.txt": requirements,
         "requirements-raspberry-pi.txt": "-r requirements.txt\nspidev\n",
     }
+    files.update(extra_files or {})
     for name in missing:
         files.pop(name, None)
     with tarfile.open(path, "w:gz") as archive:
@@ -112,6 +131,28 @@ def make_release(version="1.1.0", tarball_url="https://updates.test/release.tar.
         tarball_url=tarball_url,
         html_url="https://github.com/DouglasHalse/snackAttackTrack/releases/tag/v1.1.0",
     )
+
+
+def make_service(project, opener, runner=None, **kwargs):
+    return UpdateService(
+        project_root=str(project),
+        opener=opener,
+        runner=runner,
+        python_executable="/venv/bin/python",
+        current_version=kwargs.pop("current_version", "1.0.0"),
+        requirements_file=kwargs.pop(
+            "requirements_file", "requirements-raspberry-pi.txt"
+        ),
+        **kwargs,
+    )
+
+
+def state_path(project):
+    return project / ".snackattack-update" / "state.json"
+
+
+def backup_dir(project):
+    return project / ".snackattack-update" / "backup"
 
 
 def test_parse_version_handles_release_tags_and_names():
@@ -270,19 +311,12 @@ def test_api_url_can_be_overridden_by_environment(monkeypatch):
     assert opener.calls[0][0] == "http://127.0.0.1:9876/releases"
 
 
-def test_install_replaces_app_and_preserves_data_without_pip_when_unchanged(
-    tmp_path,
-):
+def test_install_replaces_app_keeps_launcher_and_preserves_data(tmp_path):
     project = make_project(tmp_path / "project")
     tarball = make_release_tarball(tmp_path / "release.tar.gz")
     opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
     runner = FakeRunner()
-    service = UpdateService(
-        project_root=str(project),
-        opener=opener,
-        runner=runner,
-        python_executable="/venv/bin/python",
-    )
+    service = make_service(project, opener, runner)
     progress = []
 
     service.install_update(make_release(), progress=progress.append)
@@ -294,7 +328,7 @@ def test_install_replaces_app_and_preserves_data_without_pip_when_unchanged(
         "print('new')\n"
     )
     assert not (project / "GuiApp" / "old_only.py").exists()
-    assert (project / "run.sh").read_text(encoding="utf-8") == "#!/bin/bash\nnew\n"
+    assert (project / "run.sh").read_text(encoding="utf-8") == "#!/bin/bash\nold\n"
     assert (project / "database.db").read_bytes() == b"database-data"
     assert (project / "settings.json").read_text(encoding="utf-8") == '{"setting": 1}\n'
     assert (project / "logs" / "run.log").read_text(encoding="utf-8") == (
@@ -302,31 +336,47 @@ def test_install_replaces_app_and_preserves_data_without_pip_when_unchanged(
     )
     assert not runner.calls
     assert progress == ["Downloading update...", "Installing update..."]
-    assert not list(project.glob(".snackattack-update-*"))
+    state = json.loads(state_path(project).read_text(encoding="utf-8"))
+    assert state["phase"] == "ready_to_start"
+    assert state["target_version"] == "1.1.0"
+    assert (backup_dir(project) / "GuiApp" / "version.py").read_text(
+        encoding="utf-8"
+    ) == 'APP_VERSION = "1.0.0"\n'
+    assert not list((project / ".snackattack-update").glob("staging-*"))
+
+    assert mark_update_healthy(str(project), "1.1.0") is True
+    assert not state_path(project).exists()
+    assert (backup_dir(project) / "GuiApp" / "version.py").exists()
 
 
-def test_install_runs_pip_when_requirements_change(tmp_path):
+def test_install_runs_pip_in_staged_venv_when_requirements_change(tmp_path):
     project = make_project(tmp_path / "project")
     tarball = make_release_tarball(
         tmp_path / "release.tar.gz",
         requirements="kivy[base]\nqrcode\npillow\n",
     )
     opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
-    runner = FakeRunner()
-    service = UpdateService(
-        project_root=str(project),
-        opener=opener,
-        runner=runner,
-        python_executable="/venv/bin/python",
-    )
+
+    def mark_new_venv(args):
+        new_venv = updater_module.os.path.dirname(
+            updater_module.os.path.dirname(args[0])
+        )
+        with open(
+            updater_module.os.path.join(new_venv, "new-venv-marker"),
+            "w",
+            encoding="utf-8",
+        ) as marker:
+            marker.write("new")
+
+    runner = FakeRunner(on_run=mark_new_venv)
+    service = make_service(project, opener, runner)
     progress = []
 
     service.install_update(make_release(), progress=progress.append)
 
     assert len(runner.calls) == 1
     command, timeout, _env = runner.calls[0]
-    assert command == (
-        "/venv/bin/python",
+    assert command[1:] == (
         "-m",
         "pip",
         "install",
@@ -334,12 +384,23 @@ def test_install_runs_pip_when_requirements_change(tmp_path):
         "-r",
         str(project / "requirements-raspberry-pi.txt"),
     )
-    assert timeout == 300
+    assert command[0].endswith(
+        os.path.join("venv.new", "Scripts" if os.name == "nt" else "bin")
+        + os.sep
+        + ("python.exe" if os.name == "nt" else "python")
+    )
+    assert timeout == 600
     assert progress == [
         "Downloading update...",
         "Installing update...",
+        "Preparing updated dependencies...",
         "Installing updated dependencies...",
     ]
+    assert (project / "venv" / "new-venv-marker").read_text(encoding="utf-8") == "new"
+    assert (backup_dir(project) / "venv" / "old-venv-marker").read_text(
+        encoding="utf-8"
+    ) == "old"
+    assert state_path(project).exists()
 
 
 def test_install_pip_failure_rolls_back_previous_files(tmp_path):
@@ -350,11 +411,7 @@ def test_install_pip_failure_rolls_back_previous_files(tmp_path):
     )
     opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
     runner = FakeRunner(CommandResult(("pip",), 1, "", "network unreachable"))
-    service = UpdateService(
-        project_root=str(project),
-        opener=opener,
-        runner=runner,
-    )
+    service = make_service(project, opener, runner)
 
     with pytest.raises(UpdateError, match="Could not install updated dependencies"):
         service.install_update(make_release())
@@ -367,15 +424,19 @@ def test_install_pip_failure_rolls_back_previous_files(tmp_path):
         "print('old')\n"
     )
     assert (project / "requirements.txt").read_text(encoding="utf-8") == "kivy[base]\n"
+    assert (project / "venv" / "old-venv-marker").read_text(encoding="utf-8") == "old"
+    assert not (project / "venv" / "new-venv-marker").exists()
     assert (project / "database.db").read_bytes() == b"database-data"
-    assert not list(project.glob(".snackattack-update-*"))
+    assert not state_path(project).exists()
+    assert not backup_dir(project).exists()
+    assert not list((project / ".snackattack-update").glob("staging-*"))
 
 
 def test_install_rejects_version_mismatch_before_replacing_files(tmp_path):
     project = make_project(tmp_path / "project")
     tarball = make_release_tarball(tmp_path / "release.tar.gz", version="9.9.9")
     opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
-    service = UpdateService(project_root=str(project), opener=opener)
+    service = make_service(project, opener)
 
     with pytest.raises(UpdateError, match="version does not match"):
         service.install_update(make_release("1.1.0"))
@@ -383,19 +444,82 @@ def test_install_rejects_version_mismatch_before_replacing_files(tmp_path):
     assert (project / "GuiApp" / "version.py").read_text(encoding="utf-8") == (
         'APP_VERSION = "1.0.0"\n'
     )
-    assert not list(project.glob(".snackattack-update-*"))
+    assert not state_path(project).exists()
 
 
 def test_install_rejects_missing_required_file(tmp_path):
     project = make_project(tmp_path / "project")
     tarball = make_release_tarball(tmp_path / "release.tar.gz", missing=("run.sh",))
     opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
-    service = UpdateService(project_root=str(project), opener=opener)
+    service = make_service(project, opener)
 
     with pytest.raises(UpdateError, match="incomplete"):
         service.install_update(make_release())
 
     assert (project / "run.sh").read_text(encoding="utf-8") == "#!/bin/bash\nold\n"
+
+
+def test_install_rejects_invalid_python_code(tmp_path):
+    project = make_project(tmp_path / "project")
+    tarball = make_release_tarball(
+        tmp_path / "release.tar.gz",
+        extra_files={"GuiApp/bad.py": "def broken(:\n"},
+    )
+    opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
+    service = make_service(project, opener)
+
+    with pytest.raises(UpdateError, match="invalid Python code"):
+        service.install_update(make_release())
+
+    assert (project / "GuiApp" / "version.py").read_text(encoding="utf-8") == (
+        'APP_VERSION = "1.0.0"\n'
+    )
+    assert not state_path(project).exists()
+
+
+def test_install_rejects_too_many_archive_members(tmp_path, monkeypatch):
+    project = make_project(tmp_path / "project")
+    tarball = make_release_tarball(tmp_path / "release.tar.gz")
+    monkeypatch.setattr(updater_module, "MAX_ARCHIVE_MEMBERS", 2)
+    opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
+    service = make_service(project, opener)
+
+    with pytest.raises(UpdateError, match="too many files"):
+        service.install_update(make_release())
+
+    assert (project / "GuiApp" / "version.py").read_text(encoding="utf-8") == (
+        'APP_VERSION = "1.0.0"\n'
+    )
+
+
+def test_install_rejects_oversized_extraction(tmp_path, monkeypatch):
+    project = make_project(tmp_path / "project")
+    tarball = make_release_tarball(tmp_path / "release.tar.gz")
+    monkeypatch.setattr(updater_module, "MAX_EXTRACTED_BYTES", 10)
+    opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
+    service = make_service(project, opener)
+
+    with pytest.raises(UpdateError, match="archive is too large"):
+        service.install_update(make_release())
+
+    assert (project / "GuiApp" / "version.py").read_text(encoding="utf-8") == (
+        'APP_VERSION = "1.0.0"\n'
+    )
+
+
+def test_install_rejects_oversized_download(tmp_path, monkeypatch):
+    project = make_project(tmp_path / "project")
+    tarball = make_release_tarball(tmp_path / "release.tar.gz")
+    monkeypatch.setattr(updater_module, "MAX_DOWNLOAD_BYTES", 10)
+    opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
+    service = make_service(project, opener)
+
+    with pytest.raises(UpdateError, match="The update archive is too large"):
+        service.install_update(make_release())
+
+    assert (project / "GuiApp" / "version.py").read_text(encoding="utf-8") == (
+        'APP_VERSION = "1.0.0"\n'
+    )
 
 
 def test_install_rejects_unsafe_tar_paths(tmp_path):
@@ -409,7 +533,7 @@ def test_install_rejects_unsafe_tar_paths(tmp_path):
     opener = FakeOpener(
         {"https://updates.test/release.tar.gz": tarball_path.read_bytes()}
     )
-    service = UpdateService(project_root=str(project), opener=opener)
+    service = make_service(project, opener)
 
     with pytest.raises(UpdateError, match="unsafe path"):
         service.install_update(make_release())
@@ -430,8 +554,88 @@ def test_install_wraps_download_failure(tmp_path):
             )
         }
     )
-    service = UpdateService(project_root=str(project), opener=opener)
+    service = make_service(project, opener)
 
     with pytest.raises(UpdateError, match="Could not reach GitHub"):
         service.install_update(make_release())
-    assert not list(project.glob(".snackattack-update-*"))
+    assert not state_path(project).exists()
+    assert not list((project / ".snackattack-update").glob("staging-*"))
+
+
+def test_install_wraps_invalid_archive(tmp_path):
+    project = make_project(tmp_path / "project")
+    opener = FakeOpener({"https://updates.test/release.tar.gz": b"not a gzip"})
+    service = make_service(project, opener)
+
+    with pytest.raises(UpdateError, match="not a valid archive"):
+        service.install_update(make_release())
+    assert not state_path(project).exists()
+
+
+def test_install_download_timeout(tmp_path):
+    project = make_project(tmp_path / "project")
+    tarball = make_release_tarball(tmp_path / "release.tar.gz")
+    opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
+    service = make_service(project, opener, download_timeout=-1.0)
+
+    with pytest.raises(UpdateError, match="download timed out"):
+        service.install_update(make_release())
+    assert not state_path(project).exists()
+
+
+def test_install_interruption_rolls_back_previous_files(tmp_path, monkeypatch):
+    project = make_project(tmp_path / "project")
+    tarball = make_release_tarball(tmp_path / "release.tar.gz")
+    opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
+    service = make_service(project, opener)
+    real_move = updater_module.shutil.move
+    interrupted = {"done": False}
+
+    def interrupt_after_first_move(src, dst):
+        result = real_move(src, dst)
+        if not interrupted["done"] and str(dst).endswith("old" + os.sep + "GuiApp"):
+            interrupted["done"] = True
+            raise SystemExit("simulated crash")
+        return result
+
+    monkeypatch.setattr(updater_module.shutil, "move", interrupt_after_first_move)
+
+    with pytest.raises(SystemExit):
+        service.install_update(make_release())
+
+    assert (project / "GuiApp" / "version.py").read_text(encoding="utf-8") == (
+        'APP_VERSION = "1.0.0"\n'
+    )
+    assert (project / "GuiApp" / "main.py").read_text(encoding="utf-8") == (
+        "print('old')\n"
+    )
+    assert not state_path(project).exists()
+    assert not backup_dir(project).exists()
+    assert not list((project / ".snackattack-update").glob("staging-*"))
+
+
+def test_rollback_failure_preserves_state_and_backup_for_recovery(
+    tmp_path, monkeypatch
+):
+    project = make_project(tmp_path / "project")
+    tarball = make_release_tarball(
+        tmp_path / "release.tar.gz",
+        requirements="kivy[base]\nqrcode\n",
+    )
+    opener = FakeOpener({"https://updates.test/release.tar.gz": tarball.read_bytes()})
+    runner = FakeRunner(CommandResult(("pip",), 1, "", "network unreachable"))
+    service = make_service(project, opener, runner)
+    real_move = updater_module.shutil.move
+
+    def fail_restore(src, dst):
+        if ".snackattack-update" in str(src) and str(src).endswith("GuiApp"):
+            raise OSError("disk error during restore")
+        return real_move(src, dst)
+
+    monkeypatch.setattr(updater_module.shutil, "move", fail_restore)
+
+    with pytest.raises(UpdateError, match="automatic recovery is pending"):
+        service.install_update(make_release())
+
+    assert state_path(project).exists()
+    assert (backup_dir(project) / "GuiApp" / "version.py").exists()

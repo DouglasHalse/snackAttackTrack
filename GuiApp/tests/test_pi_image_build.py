@@ -324,6 +324,7 @@ def test_dry_run_stages_current_checkout_and_config(tmp_path):
     assert (app / "GuiApp" / "main.py").is_file()
     assert (app / "GuiApp" / "version.py").is_file()
     assert (app / "requirements-raspberry-pi.txt").is_file()
+    assert (app / "update_guard.py").is_file()
     assert _is_executable(app / "run.sh")
     assert not (app / "GuiApp" / "tests").exists()
     assert not (app / "venv").exists()

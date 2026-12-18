@@ -154,7 +154,7 @@ cp -a "${REPO_ROOT}/GuiApp" "${STAGE_DIR}/01-app/app/GuiApp"
 rm -rf "${STAGE_DIR}/01-app/app/GuiApp/tests"
 find "${STAGE_DIR}/01-app/app/GuiApp" -type d -name '__pycache__' -prune -exec rm -rf {} +
 find "${STAGE_DIR}/01-app/app/GuiApp" -type f -name '*.pyc' -delete
-for file in requirements.txt requirements-raspberry-pi.txt run.sh README.md; do
+for file in requirements.txt requirements-raspberry-pi.txt run.sh update_guard.py README.md; do
     if [ -f "${REPO_ROOT}/${file}" ]; then
         cp "${REPO_ROOT}/${file}" "${STAGE_DIR}/01-app/app/${file}"
     fi
