@@ -160,6 +160,10 @@ for file in requirements.txt requirements-raspberry-pi.txt run.sh update_guard.p
     fi
 done
 chmod +x "${STAGE_DIR}/01-app/app/run.sh"
+# Git for Windows checkouts can carry CRLF; pi-gen sources config/package
+# files and shell scripts in Linux, where CR breaks names and syntax.
+find "${STAGE_DIR}" -type f -exec grep -Il '' {} + 2>/dev/null \
+    | while IFS= read -r crlf_file; do sed -i 's/\r$//' "$crlf_file"; done || true
 {
     printf 'image_name=%s\n' "$NAME"
     printf 'git_commit=%s\n' "$GIT_COMMIT"

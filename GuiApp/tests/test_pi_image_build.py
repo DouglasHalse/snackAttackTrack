@@ -326,6 +326,14 @@ def test_dry_run_stages_current_checkout_and_config(tmp_path):
     assert (app / "requirements-raspberry-pi.txt").is_file()
     assert (app / "update_guard.py").is_file()
     assert _is_executable(app / "run.sh")
+    for text_file in (
+        stage / "EXPORT_IMAGE",
+        stage / "00-packages" / "00-packages-nr",
+        app / "run.sh",
+        app / "update_guard.py",
+        app / "GuiApp" / "main.py",
+    ):
+        assert b"\r" not in text_file.read_bytes()
     assert not (app / "GuiApp" / "tests").exists()
     assert not (app / "venv").exists()
     assert not (app / ".git").exists()
