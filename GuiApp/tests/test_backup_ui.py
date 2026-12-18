@@ -14,6 +14,7 @@ import logger as app_logger
 from backup import BACKUP_DIR_NAME, BackupError, create_backup
 from tests.helpers import wait_for
 from usb_manager import NoUSBDeviceError, USBManager
+from version import APP_VERSION
 from widgets.editSystemSettingsScreen import ButtonOptionRow, SettingsSection
 from widgets.popups.backupSelectionPopup import BackupSelectionPopup
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
@@ -311,7 +312,7 @@ async def test_restore_selection_lists_backups_newest_first_with_counts(
         "09:00" in text and "0 users, 0 snacks, 0 transactions" in text
         for text in texts
     )
-    assert all("v1.0.0" in text for text in texts)
+    assert all(f"v{APP_VERSION}" in text for text in texts)
     selection.cancel_button_pressed()
     await wait_for(
         lambda: find_popup(BackupSelectionPopup) is None,
@@ -491,7 +492,7 @@ async def test_restore_backup_replaces_data_and_restarts(
     buttons = selection.ids.backupList.children
     assert len(buttons) == 1
     assert "2026-12-17" in buttons[0].text
-    assert "v1.0.0" in buttons[0].text
+    assert f"v{APP_VERSION}" in buttons[0].text
     assert "0 users, 0 snacks, 0 transactions" in buttons[0].text
     buttons[0].dispatch("on_release")
     await wait_for(

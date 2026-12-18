@@ -11,7 +11,7 @@ is available on GitHub Releases.
 - Opening System Settings starts an asynchronous check of the GitHub Releases
   API for `DouglasHalse/snackAttackTrack` (cached for five minutes). Drafts and
   prereleases are ignored; semantic versions are read from the release tag
-  (`v1.2.0`) or release name, and the highest version is compared
+  (`v0.1.0`) or release name, and the highest version is compared
   with `APP_VERSION`.
 - If a newer release exists, the Update button in the version row lights up
   (green and enabled). Tapping it runs a crash-safe update transaction:
@@ -56,7 +56,7 @@ is available on GitHub Releases.
 ## Publishing an update
 
 1. Bump `APP_VERSION` in `GuiApp/version.py` and commit it.
-2. Create a GitHub **Release** with tag `vX.Y.Z` (for example `v1.1.0`) and title
+2. Create a GitHub **Release** with tag `vX.Y.Z` (for example `v0.1.1`) and title
    `Snack Attack Track X.Y.Z`. The release must not be a draft or marked as a
    prerelease.
 3. Devices with an older `APP_VERSION` will show the update button the next
