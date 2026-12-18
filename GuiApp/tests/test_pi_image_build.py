@@ -187,7 +187,8 @@ def test_system_stage_boot_config_is_idempotent(tmp_path):
 def test_kiosk_cron_and_groups_are_configured():
     text = (STAGE_DIR / "02-system" / "00-run-chroot.sh").read_text(encoding="utf-8")
     assert "@reboot /home/pi/snackAttackTrack/run.sh" in text
-    assert "/var/spool/cron/crontabs/pi" in text
+    assert "crontab" in text
+    assert "chown pi:crontab /var/spool/cron/crontabs/pi" in text
     assert "systemctl enable cron.service" in text
     assert "systemctl enable udisks2.service" in text
     assert "systemctl enable NetworkManager.service" in text
