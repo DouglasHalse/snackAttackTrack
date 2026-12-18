@@ -32,11 +32,18 @@
                     orientation: 'vertical'
         GridLayout:
             rows: 1
-            cols: 3
+            cols: 5
             size_hint_y: None
             height: self.minimum_height
             spacing: 5
             padding: [20, 5]
+            Widget:
+            OrangeButton:
+                id: exportLogsButton
+                text: "Export logs"
+                height: self.parent.width * 0.1
+                width: self.height * 3
+                text_size: self.height / 2
             Widget:
             RedButton:
                 id: clearLogsButton

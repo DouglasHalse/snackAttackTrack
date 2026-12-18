@@ -21,6 +21,8 @@ from logger import get_logger
 
 logger = get_logger(__name__)
 
+LOG_EXPORT_DIR_NAME = "snackattack_logs"
+
 
 class USBError(Exception):
     """Base exception for all USB-related errors."""
@@ -434,7 +436,7 @@ class USBManager:
             USBDiskFullError: If there is not enough space on the target.
             USBCopyError: If a file copy fails for any other reason.
         """
-        target_dir = os.path.join(target_drive, "snackattack_logs")
+        target_dir = os.path.join(target_drive, LOG_EXPORT_DIR_NAME)
 
         # Check if the drive is writable (using real file write, not os.access)
         if not USBManager._is_writable_mount(target_drive):
@@ -500,4 +502,4 @@ class USBManager:
         drives = USBManager.detect_drives()
         target_drive = drives[0]
         USBManager.copy_logs(file_paths, target_drive)
-        return os.path.join(target_drive, "snackattack_logs")
+        return os.path.join(target_drive, LOG_EXPORT_DIR_NAME)

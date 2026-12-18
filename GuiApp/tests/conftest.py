@@ -206,6 +206,8 @@ def _reset_screen_state(sm):
     login_screen._alphabet_scroll_event = None
     login_screen._screen_active = False
     screens["logScreen"].ids.logRecycleView.data = []
+    screens["logScreen"]._exportLogsBusy = False
+    screens["logScreen"]._exportProgressPopup = None
 
 
 def _reset_settings_screen(sm):  # pylint: disable=too-many-locals
