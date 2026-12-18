@@ -53,21 +53,22 @@ class UpdateSectionController:  # pylint: disable=too-many-instance-attributes
         self._updating = False
         self._status = None
         self._available_release = None
-        self._set_row("Software update", "Check for updates", False)
+        self._set_row("Update", True, "button")
 
-    def _set_row(self, option_name: str, button_text: str, disabled: bool):
+    def _set_row(self, button_text: str, disabled: bool, button_color: str):
         if self._row is None:
             return
-        self._row.ids.optionName.text = option_name
+        self._row.ids.optionName.text = f"Version {self.currentVersion}"
         self._row.ids.button.text = button_text
         self._row.ids.button.disabled = disabled
+        self._row.ids.button.button_color_name = button_color
 
     def check_for_updates(self, force: bool = False):
         if self._checking or self._updating:
             return
         self._checking = True
         self._available_release = None
-        self._set_row("Software update", "Checking...", True)
+        self._set_row("Checking...", True, "button")
         threading.Thread(target=self._check_worker, args=(force,), daemon=True).start()
 
     def _check_worker(self, force: bool):
@@ -85,7 +86,7 @@ class UpdateSectionController:  # pylint: disable=too-many-instance-attributes
     @mainthread
     def _on_check_failed(self, message: str):
         self._checking = False
-        self._set_row("Update check failed", "Retry", False)
+        self._set_row("Retry", False, "orange_button")
         logger.warning("Update check failed: %s", message)
 
     @mainthread
@@ -94,13 +95,9 @@ class UpdateSectionController:  # pylint: disable=too-many-instance-attributes
         self._status = status
         if status.update_available and status.release is not None:
             self._available_release = status.release
-            self._set_row(
-                f"Update available: v{status.latest_version}",
-                "Update",
-                False,
-            )
+            self._set_row("Update", False, "green_button")
             return
-        self._set_row("Software update", "Up to date", True)
+        self._set_row("Up to date", True, "button")
 
     def on_row_pressed(self):
         if self._checking or self._updating:
@@ -115,7 +112,7 @@ class UpdateSectionController:  # pylint: disable=too-many-instance-attributes
         if release is None:
             return
         self._updating = True
-        self._set_row(f"Updating to v{release.version}", "Updating...", True)
+        self._set_row("Updating...", True, "button")
         self._show_progress("Downloading update...\nPlease wait.")
         threading.Thread(
             target=self._update_worker, args=(release,), daemon=True
@@ -157,13 +154,9 @@ class UpdateSectionController:  # pylint: disable=too-many-instance-attributes
         self._updating = False
         self._hide_progress()
         if self._available_release is not None:
-            self._set_row(
-                f"Update available: v{self._available_release.version}",
-                "Update",
-                False,
-            )
+            self._set_row("Update", False, "green_button")
         else:
-            self._set_row("Update check failed", "Retry", False)
+            self._set_row("Retry", False, "orange_button")
         logger.warning("Update installation failed: %s", message)
         self._popupFactory(message).open()
 
@@ -203,23 +196,16 @@ def create_update_settings_section(
         currentVersion=version,
     )
 
-    version_row = ButtonOptionRow(
-        optionName="App version",
-        buttonText=f"v{version}",
-        settingManager=settings_manager,
-    )
-    version_row.ids.button.disabled = True
-    section.ids["sectionContent"].add_widget(version_row)
-
     update_row = ButtonOptionRow(
-        optionName="Software update",
-        buttonText="Check for updates",
+        optionName=f"Version {version}",
+        buttonText="Update",
         settingManager=settings_manager,
     )
     update_row.bind(on_option_button_released=lambda _row: controller.on_row_pressed())
     section.ids["sectionContent"].add_widget(update_row)
     controller.attach(update_row)
+    controller.reset()
 
-    section.updateRows = {"version": version_row, "update": update_row}
+    section.updateRows = {"update": update_row}
     section.updateController = controller
     return section

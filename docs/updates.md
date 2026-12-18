@@ -1,7 +1,8 @@
 # Application updates
 
-System Settings → **Updates** shows the running app version and checks GitHub
-Releases for a newer version of Snack Attack Track.
+System Settings → **Updates** shows the running app version in a single
+`Version X.Y.Z` row; its **Update** button lights up green when a newer version
+is available on GitHub Releases.
 
 ## How it works
 
@@ -12,8 +13,8 @@ Releases for a newer version of Snack Attack Track.
   prereleases are ignored; semantic versions are read from the release tag
   (`v1.2.0`, `RPI-v1.2.0`) or release name, and the highest version is compared
   with `APP_VERSION`.
-- If a newer release exists, the row changes to
-  **Update available: vX.Y.Z** with an **Update** button. Tapping it:
+- If a newer release exists, the Update button in the version row lights up
+  (green and enabled). Tapping it:
   1. downloads the release's GitHub source tarball;
   2. validates archive paths and checks that the archive's
      `GuiApp/version.py` matches the release version;

@@ -119,27 +119,32 @@ def build_section(
 
 
 @pytest.mark.asyncio
-async def test_update_section_shows_version_and_update_button_after_check(kivy_app):
+async def test_update_section_has_single_version_row_that_lights_up_for_update(
+    kivy_app,
+):
     service = FakeUpdateService(available_status())
     section, _popups, _progresses, _restarts = build_section(kivy_app, service)
 
     assert section.ids.sectionNameLabel.text == "Updates"
-    version_row = section.updateRows["version"]
+    rows = [widget for widget in section.walk() if isinstance(widget, ButtonOptionRow)]
+    assert len(rows) == 1
     update_row = section.updateRows["update"]
-    assert version_row.optionName == "App version"
-    assert version_row.ids.button.text == f"v{APP_VERSION}"
-    assert version_row.ids.button.disabled is True
-    assert update_row.ids.optionName.text == "Software update"
-    assert update_row.ids.button.text == "Check for updates"
+    assert rows == [update_row]
+    assert update_row.optionName == f"Version {APP_VERSION}"
+    assert update_row.ids.optionName.text == f"Version {APP_VERSION}"
+    assert update_row.ids.button.text == "Update"
+    assert update_row.ids.button.disabled is True
+    assert update_row.ids.button.button_color_name == "button"
 
     section.updateController.check_for_updates()
 
     await wait_for(
-        lambda: update_row.ids.button.text == "Update",
-        message="update button did not appear",
+        lambda: update_row.ids.button.disabled is False
+        and update_row.ids.button.button_color_name == "green_button",
+        message="update button did not light up",
     )
-    assert update_row.ids.optionName.text == "Update available: v1.2.0"
-    assert update_row.ids.button.disabled is False
+    assert update_row.ids.optionName.text == f"Version {APP_VERSION}"
+    assert update_row.ids.button.text == "Update"
     assert service.check_calls == [False]
 
 
@@ -155,8 +160,9 @@ async def test_update_section_shows_up_to_date_state(kivy_app):
         lambda: update_row.ids.button.text == "Up to date",
         message="up-to-date state did not appear",
     )
-    assert update_row.ids.optionName.text == "Software update"
+    assert update_row.ids.optionName.text == f"Version {APP_VERSION}"
     assert update_row.ids.button.disabled is True
+    assert update_row.ids.button.button_color_name == "button"
 
 
 @pytest.mark.asyncio
@@ -171,15 +177,18 @@ async def test_update_check_failure_shows_retry_and_rechecks(kivy_app):
         lambda: update_row.ids.button.text == "Retry",
         message="retry button did not appear",
     )
-    assert update_row.ids.optionName.text == "Update check failed"
+    assert update_row.ids.optionName.text == f"Version {APP_VERSION}"
     assert update_row.ids.button.disabled is False
+    assert update_row.ids.button.button_color_name == "orange_button"
 
     service.check_error = None
     service.status = available_status()
     update_row.dispatch("on_option_button_released")
 
     await wait_for(
-        lambda: update_row.ids.button.text == "Update",
+        lambda: update_row.ids.button.text == "Update"
+        and update_row.ids.button.disabled is False
+        and update_row.ids.button.button_color_name == "green_button",
         message="retry did not show the update button",
     )
     assert service.check_calls == [False, True]
@@ -192,7 +201,10 @@ async def test_update_button_installs_update_and_restarts(kivy_app):
     update_row = section.updateRows["update"]
 
     section.updateController.check_for_updates()
-    await wait_for(lambda: update_row.ids.button.text == "Update")
+    await wait_for(
+        lambda: update_row.ids.button.disabled is False
+        and update_row.ids.button.button_color_name == "green_button"
+    )
     update_row.dispatch("on_option_button_released")
 
     await wait_for(
@@ -218,7 +230,10 @@ async def test_update_install_failure_shows_error_and_restores_button(kivy_app):
     update_row = section.updateRows["update"]
 
     section.updateController.check_for_updates()
-    await wait_for(lambda: update_row.ids.button.text == "Update")
+    await wait_for(
+        lambda: update_row.ids.button.disabled is False
+        and update_row.ids.button.button_color_name == "green_button"
+    )
     update_row.dispatch("on_option_button_released")
 
     await wait_for(lambda: len(popups) == 1, message="update error popup did not open")
@@ -226,9 +241,10 @@ async def test_update_install_failure_shows_error_and_restores_button(kivy_app):
     assert popups[0].opened is True
     assert popups[0].message == "The update archive is too large."
     assert progresses[0].dismissed is True
-    assert update_row.ids.optionName.text == "Update available: v1.2.0"
+    assert update_row.ids.optionName.text == f"Version {APP_VERSION}"
     assert update_row.ids.button.text == "Update"
     assert update_row.ids.button.disabled is False
+    assert update_row.ids.button.button_color_name == "green_button"
     assert restarts == []
     assert service.install_calls == [service.status.release]
 
@@ -253,10 +269,14 @@ async def test_system_settings_screen_has_updates_section(app):
         message="Updates section was not added to System Settings",
     )
     rows = [row for row in screen.walk() if isinstance(row, ButtonOptionRow)]
-    version_row = next(row for row in rows if row.optionName == "App version")
-    update_row = next(row for row in rows if row.optionName == "Software update")
-    assert version_row.ids.button.text == f"v{APP_VERSION}"
+    version_rows = [row for row in rows if row.optionName == f"Version {APP_VERSION}"]
+    assert len(version_rows) == 1
+    update_row = version_rows[0]
+    assert update_row.ids.optionName.text == f"Version {APP_VERSION}"
+    assert not any(row.optionName in ("App version", "Software update") for row in rows)
     await wait_for(
         lambda: update_row.ids.button.text == "Up to date",
         message="settings screen did not display the update check result",
     )
+    assert update_row.ids.button.disabled is True
+    assert update_row.ids.button.button_color_name == "button"
