@@ -105,7 +105,8 @@ Add the line:
 
 Run `bash scripts/build_pi_image.sh --work-dir D:/snackattack-pi-build`.
 See [`docs/pi-image-build.md`](docs/pi-image-build.md) for prerequisites, options and
-the on-device smoke checklist.
+the on-device smoke checklist. Every release must ship the image and checksum
+as assets; see [`docs/release-checklist.md`](docs/release-checklist.md).
 
 #### Device settings
 

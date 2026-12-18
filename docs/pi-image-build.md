@@ -116,5 +116,9 @@ workflow can call the same script (or run pi-gen with the stage directly),
 pin the pi-gen commit, and upload the `.img.xz` + `.sha256` to a GitHub
 Release. Bump `GuiApp/version.py` and tag the release with a semantic version
 (see [`docs/updates.md`](updates.md)) so installed devices can discover the
-update through System Settings. Publishing, version tagging and automated
-release uploads are out of scope for this local build script.
+update through System Settings. **Every GitHub release must include the
+preloaded Pi image and checksum assets**; follow
+[`docs/release-checklist.md`](release-checklist.md) and run
+`scripts/verify_release.py vX.Y.Z` (also checked by the CI **Release assets**
+workflow). Publishing, version tagging and automated release uploads are out of
+scope for this local build script.

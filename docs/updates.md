@@ -56,11 +56,18 @@ is available on GitHub Releases.
 ## Publishing an update
 
 1. Bump `APP_VERSION` in `GuiApp/version.py` and commit it.
-2. Create a GitHub **Release** with tag `vX.Y.Z` (for example `v0.1.1`) and title
-   `Snack Attack Track X.Y.Z`. The release must not be a draft or marked as a
-   prerelease.
-3. Devices with an older `APP_VERSION` will show the update button the next
+2. Build the Raspberry Pi image from the exact release tag with
+   `scripts/build_pi_image.sh --name snackattack-X.Y.Z` and verify its checksum.
+3. Create a GitHub **Release** with tag `vX.Y.Z` (for example `v0.1.1`) and title
+   `Snack Attack Track X.Y.Z`, attaching `snackattack-X.Y.Z.img.xz` and
+   `snackattack-X.Y.Z.img.xz.sha256`. The release must not be a draft or marked
+   as a prerelease. Follow the full
+   [release checklist](release-checklist.md).
+4. Devices with an older `APP_VERSION` will show the update button the next
    time System Settings is opened (after the five-minute check cache expires).
+
+Every release must include the preloaded Raspberry Pi image assets; the CI
+**Release assets** workflow verifies them with `scripts/verify_release.py`.
 
 The updater installs application code and, when requirements change, staged
 dependencies. Raspberry Pi OS image/kernel changes, and changes to `run.sh` or
