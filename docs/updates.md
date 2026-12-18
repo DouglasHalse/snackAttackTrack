@@ -14,19 +14,43 @@ is available on GitHub Releases.
   (`v1.2.0`) or release name, and the highest version is compared
   with `APP_VERSION`.
 - If a newer release exists, the Update button in the version row lights up
-  (green and enabled). Tapping it:
-  1. downloads the release's GitHub source tarball;
-  2. validates archive paths and checks that the archive's
-     `GuiApp/version.py` matches the release version;
-  3. replaces the application files (`GuiApp/`, `run.sh`,
-     `requirements.txt`, `requirements-raspberry-pi.txt`) while preserving
-     store and device data (`database.db`, `settings.json`,
+  (green and enabled). Tapping it runs a crash-safe update transaction:
+  1. downloads the release's GitHub source tarball (size-capped, with a total
+     download deadline) and extracts it with path-traversal, symlink and
+     hardlink rejection plus extracted-size, member-count and free-space limits;
+  2. validates the release before touching the running app: required files,
+     `GuiApp/version.py` matches the release version, every Python file in
+     `GuiApp/` compiles, and `run.sh` passes `bash -n`;
+  3. persistently backs up the current `GuiApp/`, `requirements.txt` and
+     `requirements-raspberry-pi.txt` into `.snackattack-update/backup/`, then
+     atomically writes a transaction journal to
+     `.snackattack-update/state.json`;
+  4. replaces `GuiApp/` and the requirements files atomically per item while
+     preserving store and device data (`database.db`, `settings.json`,
      `device_settings.json`, `panel_profile.json`, `logs/` and `venv/`);
-  4. runs `pip install -r requirements-raspberry-pi.txt` if a requirements
-     file changed;
-  5. restarts the application process.
-- If any step fails, the previous application files are restored and the UI
-  shows an error popup; the update row returns to its previous state.
+  5. if a requirements file changed, copies the current `venv` to a staging
+     directory, runs `pip install -r requirements-raspberry-pi.txt` there, and
+     only swaps the staged venv into place after pip succeeds; the previous
+     venv stays in the backup until the update is healthy;
+  6. writes the `ready_to_start` journal phase and restarts the application.
+     The new version clears the journal after its startup completes
+     successfully.
+- **Recovery guard (`update_guard.py`)**: `run.sh` (and `run.bat` on Windows)
+  starts the app through this guard. While the app runs, the guard watches the
+  update journal and the app process:
+  - if the updated app exits before confirming a healthy startup, or does not
+    confirm within 120 seconds, the guard restores the backup (including the
+    previous venv when dependencies changed) and relaunches the old version;
+  - if power is lost or the device is killed during an update, the next launch
+    finds the pending journal and restores the backup before starting the app;
+  - normal caught failures roll back immediately and show an error popup. If a
+    rollback itself fails, the journal and backup are deliberately kept so the
+    guard can finish the recovery on the next launch.
+- The backup is retained as the last-known-good previous release until the next
+  update starts. `run.sh` and `update_guard.py` are stable launcher files and
+  are not replaced by the in-app updater; changes to them require a new image.
+- A release tarball is trusted by GitHub HTTPS and repository access control;
+  the auto-generated source archive has no separate published digest/signature.
 - Device settings remain trust-based (no admin login gating).
 
 ## Publishing an update
@@ -38,8 +62,9 @@ is available on GitHub Releases.
 3. Devices with an older `APP_VERSION` will show the update button the next
    time System Settings is opened (after the five-minute check cache expires).
 
-The updater installs application code only; Raspberry Pi OS image/kernel
-changes still require flashing a new image.
+The updater installs application code and, when requirements change, staged
+dependencies. Raspberry Pi OS image/kernel changes, and changes to `run.sh` or
+`update_guard.py`, still require flashing a new image.
 
 ## Testing override
 

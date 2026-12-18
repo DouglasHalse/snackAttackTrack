@@ -23,6 +23,7 @@ qr.png
 
 # Application logs
 logs/
+.snackattack-update/
 
 # Performance benchmark output
 perf-results/

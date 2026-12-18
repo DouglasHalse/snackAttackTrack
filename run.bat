@@ -15,5 +15,9 @@ if "%VIRTUAL_ENV%" == "" (
     exit 1
  )
 
-:: Run the GUI
-python.exe %~dp0\GuiApp\main.py
+:: Run the GUI through the crash-safe update guard
+if exist %~dp0update_guard.py (
+    python.exe %~dp0\update_guard.py --launch
+) else (
+    python.exe %~dp0\GuiApp\main.py
+)

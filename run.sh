@@ -7,6 +7,16 @@ cd "$(dirname "$0")"
 mkdir -p logs
 exec >> logs/run.log 2>&1
 
+# The guard restores an interrupted update and supervises a freshly updated
+# app until it confirms a healthy startup.
+if [[ -f ./update_guard.py ]]; then
+    if [[ -x /usr/bin/python3 ]]; then
+        exec /usr/bin/python3 ./update_guard.py --launch
+    elif command -v python3 >/dev/null 2>&1; then
+        exec python3 ./update_guard.py --launch
+    fi
+fi
+
 if [[ ! -d ./venv ]]
 then
     echo "Virtual environment not found"

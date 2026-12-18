@@ -15,6 +15,7 @@ from device.errors import DeviceError
 from device.panel import PanelProfile, resolve_display_size
 from device.touch import set_touch_calibration
 from device_settings import DeviceSettings
+from version import APP_VERSION
 
 # -- Kivy config MUST be set before any other Kivy imports --
 # pylint: disable=wrong-import-position,wrong-import-order,ungrouped-imports
@@ -243,6 +244,26 @@ class snackAttackTrackApp(App):  # pylint: disable=too-many-instance-attributes
                 )
             except (DeviceError, OSError) as error:
                 self.logger.warning("Could not apply saved brightness: %s", error)
+
+    def on_start(self):
+        from kivy.clock import Clock  # pylint: disable=import-outside-toplevel
+        from device.update_state import (  # pylint: disable=import-outside-toplevel
+            has_pending_update,
+        )
+
+        if has_pending_update(PROJECT_ROOT):
+            Clock.schedule_once(self._mark_update_healthy, 5.0)
+        return super().on_start()
+
+    def _mark_update_healthy(self, _dt):
+        try:
+            from device.update_state import (  # pylint: disable=import-outside-toplevel
+                mark_update_healthy,
+            )
+
+            mark_update_healthy(PROJECT_ROOT, APP_VERSION)
+        except Exception:  # pylint: disable=broad-exception-caught
+            self.logger.exception("Could not confirm the update startup health")
 
     def on_stop(self):
         self.logger.info("Application shutting down, closing database connection")

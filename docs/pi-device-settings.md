@@ -6,7 +6,9 @@ server) while implementing the device settings section.
 
 ## Display and touch orientation
 
-- Kiosk launch: `run.sh` runs `python GuiApp/main.py -- --no-inspector --hide-cursor`.
+- Kiosk launch: `run.sh` runs `update_guard.py --launch` (system Python), which
+  recovers interrupted updates and supervises the app launched as
+  `python GuiApp/main.py -- --no-inspector --hide-cursor`.
   Display orientation comes from `device_settings.json` (`display_rotation`);
   the old hard-coded `--rotate-screen 180` was removed from `run.sh`.
 - Boot config still has `lcd_rotate=2` and `fbcon=rotate:2` in
