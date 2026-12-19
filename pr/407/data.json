@@ -3,8 +3,8 @@
   "title": "fix(app): :bug: Centralize repeated-activation guards and touch dedup",
   "branch": "fix/action-gate",
   "baseSha": "b78130af76dec5ac65804ff121ad9fe59e183f62",
-  "headSha": "6c2be8469f7ffeb41568ee7def830b4a853355f6",
-  "generated": "2026-12-19T17:17:22Z",
+  "headSha": "2fbee2f1b20ca9cb9bd65ea1d2d0665d532cb970",
+  "generated": "2026-12-19T17:45:09Z",
   "prUrl": "https://github.com/DouglasHalse/snackAttackTrack/pull/407",
   "screens": [
     {
