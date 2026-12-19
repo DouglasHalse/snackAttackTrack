@@ -13,6 +13,7 @@ from kivy.core.window import Window
 from kivy.uix.screenmanager import Screen, ScreenManager, ScreenManagerException
 from kivy.uix.widget import Widget
 
+from device import touch as touch_module
 from tests.helpers import wait_for, wait_for_screen
 from widgets import customScreenManager as csm_module
 from widgets.customScreenManager import CustomScreenManager
@@ -57,22 +58,28 @@ def _install_test_touch_dedup(monkeypatch):
             harness.reset_idle_calls += 1
 
     monkeypatch.setattr(Window, "on_touch_down", fake_original)
-    monkeypatch.setattr(csm_module, "_touch_dedup_installed", False)
+    monkeypatch.setattr(Window, "on_touch_move", fake_original)
+    monkeypatch.setattr(Window, "on_touch_up", fake_original)
+    monkeypatch.setattr(touch_module, "_touch_dedup_installed", False)
     monkeypatch.setattr(
-        csm_module, "_touch_dedup_state", {"time": 0.0, "pos": (0.0, 0.0)}
+        touch_module, "_touch_dedup_state", {"time": 0.0, "pos": (0.0, 0.0)}
     )
-    monkeypatch.setattr(csm_module, "_dedup_hit_count", 0)
-    monkeypatch.setattr(csm_module, "time_monotonic", lambda: harness.now)
-    monkeypatch.setattr(csm_module, "_screen_manager_ref", _StubScreenManager())
-    csm_module._install_touch_dedup()
+    monkeypatch.setattr(touch_module, "_ignored_touch_uids", {})
+    monkeypatch.setattr(touch_module, "_dedup_hit_count", 0)
+    monkeypatch.setattr(touch_module, "time_monotonic", lambda: harness.now)
+    monkeypatch.setattr(touch_module, "_screen_manager_ref", _StubScreenManager())
+    touch_module.install_touch_dedup()
     harness.handler = Window.on_touch_down
-    harness.state = csm_module._touch_dedup_state
+    harness.move_handler = Window.on_touch_move
+    harness.up_handler = Window.on_touch_up
+    harness.state = touch_module._touch_dedup_state
+    harness.ignored_uids = touch_module._ignored_touch_uids
     return harness
 
 
 def _make_isolated_screen_manager(kivy_app, tmp_path, monkeypatch):
     """Build a detached CustomScreenManager so app screens stay untouched."""
-    monkeypatch.setattr(csm_module, "_screen_manager_ref", kivy_app.screenManager)
+    monkeypatch.setattr(touch_module, "_screen_manager_ref", kivy_app.screenManager)
     settings_manager = SettingsManager(str(tmp_path / "isolated_settings.json"))
     return CustomScreenManager(
         settingsManager=settings_manager, database=kivy_app.database
@@ -82,9 +89,9 @@ def _make_isolated_screen_manager(kivy_app, tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_install_touch_dedup_returns_when_already_installed(kivy_app):
     installed_handler = Window.on_touch_down
-    assert csm_module._touch_dedup_installed is True
+    assert touch_module._touch_dedup_installed is True
 
-    csm_module._install_touch_dedup()
+    touch_module.install_touch_dedup()
 
     assert Window.on_touch_down is installed_handler
 
@@ -101,7 +108,7 @@ async def test_touch_dedup_consumes_duplicate_touch(kivy_app, monkeypatch):
 
     assert dedup.original_calls == []
     assert dedup.reset_idle_calls == 0
-    assert csm_module._dedup_hit_count == 1
+    assert touch_module._dedup_hit_count == 1
 
 
 @pytest.mark.asyncio
@@ -112,17 +119,16 @@ async def test_touch_dedup_logs_first_hits_and_periodic_heartbeat(
     dedup.state["time"] = 100.0
     dedup.state["pos"] = (10.0, 10.0)
     dedup.now = 100.01
-    touch = SimpleNamespace(x=10.0, y=10.0)
 
-    with caplog.at_level(logging.DEBUG, logger=csm_module.__name__):
-        monkeypatch.setattr(csm_module, "_dedup_hit_count", 4)
-        assert dedup.handler(touch) is True
-        monkeypatch.setattr(csm_module, "_dedup_hit_count", 5)
-        assert dedup.handler(touch) is True
-        monkeypatch.setattr(csm_module, "_dedup_hit_count", 99)
-        assert dedup.handler(touch) is True
+    with caplog.at_level(logging.DEBUG, logger=touch_module.__name__):
+        monkeypatch.setattr(touch_module, "_dedup_hit_count", 4)
+        assert dedup.handler(SimpleNamespace(x=10.0, y=10.0)) is True
+        monkeypatch.setattr(touch_module, "_dedup_hit_count", 5)
+        assert dedup.handler(SimpleNamespace(x=10.0, y=10.0)) is True
+        monkeypatch.setattr(touch_module, "_dedup_hit_count", 99)
+        assert dedup.handler(SimpleNamespace(x=10.0, y=10.0)) is True
 
-    assert csm_module._dedup_hit_count == 100
+    assert touch_module._dedup_hit_count == 100
     messages = [record.getMessage() for record in caplog.records]
     assert any("Touch dedup #5 consumed duplicate" in message for message in messages)
     assert any(
@@ -149,7 +155,7 @@ async def test_touch_dedup_passes_genuine_touch_and_resets_idle_timer(
 @pytest.mark.asyncio
 async def test_touch_dedup_passes_touch_without_screen_manager(kivy_app, monkeypatch):
     dedup = _install_test_touch_dedup(monkeypatch)
-    monkeypatch.setattr(csm_module, "_screen_manager_ref", None)
+    monkeypatch.setattr(touch_module, "_screen_manager_ref", None)
     touch = SimpleNamespace(x=1.0, y=2.0)
     dedup.now = 300.0
 
@@ -176,6 +182,95 @@ async def test_touch_dedup_passes_far_apart_or_slow_touches(kivy_app, monkeypatc
     assert dedup.handler(slow_touch) == "pass-through"
     assert dedup.reset_idle_calls == 2
     assert dedup.original_calls == [far_touch, slow_touch]
+
+
+@pytest.mark.asyncio
+async def test_touch_dedup_consumes_duplicate_move_and_up_sequence(
+    kivy_app, monkeypatch
+):
+    dedup = _install_test_touch_dedup(monkeypatch)
+    dedup.state["time"] = 100.0
+    dedup.state["pos"] = (100.0, 200.0)
+    dedup.now = 100.05
+    duplicate_down = SimpleNamespace(uid="dup", x=105.0, y=210.0)
+
+    assert dedup.handler(duplicate_down) is True
+    assert "dup" in dedup.ignored_uids
+
+    duplicate_move = SimpleNamespace(uid="dup", x=112.0, y=220.0)
+    assert dedup.move_handler(duplicate_move) is True
+
+    duplicate_up = SimpleNamespace(uid="dup", x=112.0, y=220.0)
+    assert dedup.up_handler(duplicate_up) is True
+
+    assert dedup.original_calls == []
+    assert "dup" not in dedup.ignored_uids
+
+
+@pytest.mark.asyncio
+async def test_touch_dedup_passes_genuine_move_and_up(kivy_app, monkeypatch):
+    dedup = _install_test_touch_dedup(monkeypatch)
+    touch = SimpleNamespace(uid="genuine", x=42.0, y=24.0)
+    move = SimpleNamespace(uid="genuine", x=43.0, y=24.0)
+    up = SimpleNamespace(uid="genuine", x=43.0, y=24.0)
+    dedup.now = 200.0
+
+    assert dedup.handler(touch) == "pass-through"
+    assert dedup.move_handler(move) == "pass-through"
+    assert dedup.up_handler(up) == "pass-through"
+
+    assert dedup.original_calls == [touch, move, up]
+
+
+@pytest.mark.asyncio
+async def test_touch_dedup_ignores_down_for_already_ignored_uid(kivy_app, monkeypatch):
+    dedup = _install_test_touch_dedup(monkeypatch)
+    dedup.ignored_uids["dup"] = (dedup.now - 1.0, None)
+    duplicate = SimpleNamespace(uid="dup", x=1.0, y=2.0)
+
+    assert dedup.handler(duplicate) is True
+    assert touch_module._dedup_hit_count == 0
+    assert dedup.original_calls == []
+
+
+@pytest.mark.asyncio
+async def test_touch_dedup_consumes_uidless_duplicate_move_and_up(
+    kivy_app, monkeypatch
+):
+    dedup = _install_test_touch_dedup(monkeypatch)
+    dedup.state["time"] = 100.0
+    dedup.state["pos"] = (100.0, 200.0)
+    dedup.now = 100.05
+    duplicate = SimpleNamespace(x=105.0, y=210.0)
+
+    assert dedup.handler(duplicate) is True
+    assert dedup.move_handler(duplicate) is True
+    assert dedup.up_handler(duplicate) is True
+
+    assert dedup.original_calls == []
+    assert not dedup.ignored_uids
+
+
+@pytest.mark.asyncio
+async def test_touch_dedup_prunes_ignored_touch_when_release_never_arrives(
+    kivy_app, monkeypatch
+):
+    dedup = _install_test_touch_dedup(monkeypatch)
+    dedup.state["time"] = 100.0
+    dedup.state["pos"] = (100.0, 200.0)
+    dedup.now = 100.05
+    duplicate = SimpleNamespace(x=105.0, y=210.0)
+
+    assert dedup.handler(duplicate) is True
+    assert dedup.ignored_uids
+
+    dedup.now = 100.05 + touch_module._IGNORED_TOUCH_TTL + 1.0
+    dedup.state["time"] = 0.0
+    fresh = SimpleNamespace(x=1.0, y=1.0)
+
+    assert dedup.handler(fresh) == "pass-through"
+    assert not dedup.ignored_uids
+    assert dedup.original_calls == [fresh]
 
 
 @pytest.mark.asyncio
@@ -541,7 +636,7 @@ async def test_discarded_screen_manager_callbacks_are_not_kept_alive(
     screen_manager = _make_isolated_screen_manager(kivy_app, tmp_path, monkeypatch)
     settings_manager = screen_manager.settingsManager
     manager_ref = weakref.ref(screen_manager)
-    csm_module._screen_manager_ref = kivy_app.screenManager
+    touch_module._screen_manager_ref = kivy_app.screenManager
 
     del screen_manager
     gc.collect()

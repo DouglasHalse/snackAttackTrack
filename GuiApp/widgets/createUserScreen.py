@@ -1,12 +1,13 @@
 from kivy.uix.screenmanager import Screen
 from logger import get_logger
+from widgets.actionGate import ActionGateMixin
 from widgets.popups.errorMessagePopup import ErrorMessagePopup, showCardAlreadyUsedError
 
 
 logger = get_logger(__name__)
 
 
-class CreateUserScreen(Screen):
+class CreateUserScreen(ActionGateMixin, Screen):
     def __init__(self, **kwargs):
         self.cardId = None
         self.update_event = None
@@ -14,6 +15,9 @@ class CreateUserScreen(Screen):
 
     def registerUser(self):
         """Handle the registration logic."""
+        if self.actions.is_blocked("register"):
+            return
+
         firstName = self.ids.firstNameInput.getText()
         lastName = self.ids.lastNameInput.getText()
         cardId = self.ids.cardIdInput.getText()
@@ -33,6 +37,9 @@ class CreateUserScreen(Screen):
                 patronWithTheId.firstName, patronWithTheId.lastName
             )
             self.ids.cardIdInput.setText("")
+            return
+
+        if not self.actions.try_start("register"):
             return
 
         self.manager.database.addPatron(firstName, lastName, cardId)

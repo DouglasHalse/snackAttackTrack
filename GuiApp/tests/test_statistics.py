@@ -580,11 +580,7 @@ async def test_user_statistics_with_gamble_transactions(app):
 
     assert app.screenManager.current == "wheelOfSnacksScreen"
 
-    # Select at least 2 snacks to enable the spin button
-    snack_ids = [snack.snackId for snack in snacks[:2]]
-    for snack_id in snack_ids:
-        app.screenManager.current_screen.item_clicked(snackId=snack_id)
-
+    # The wheel starts with every snack selected, which is already enough to spin.
     # Press the spin button — this performs the gamble transaction synchronously
     # (database operations happen immediately, animation runs in background)
     app.screenManager.current_screen.ids.spin_button.dispatch("on_release")
@@ -654,11 +650,7 @@ async def test_store_statistics_with_gamble_transactions(app):
 
     assert app.screenManager.current == "wheelOfSnacksScreen"
 
-    # Select at least 2 snacks to enable the spin button
-    snack_ids = [snack.snackId for snack in snacks[:2]]
-    for snack_id in snack_ids:
-        app.screenManager.current_screen.item_clicked(snackId=snack_id)
-
+    # The wheel starts with every snack selected, which is already enough to spin.
     # Press the spin button
     app.screenManager.current_screen.ids.spin_button.dispatch("on_release")
 

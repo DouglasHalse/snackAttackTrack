@@ -1,12 +1,14 @@
 from kivy.uix.screenmanager import Screen
+from widgets.actionGate import ActionGateMixin
 from widgets.popups.linkCardConfirmationPopup import LinkCardConfirmationPopup
 from widgets.popups.errorMessagePopup import showCardAlreadyUsedError
 
 
-class LinkCardScreen(Screen):
+class LinkCardScreen(ActionGateMixin, Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.card_id_to_link = None
+        self.link_card_popup = None
 
     def on_pre_enter(self, *args):
         super().on_pre_enter(*args)
@@ -35,6 +37,8 @@ class LinkCardScreen(Screen):
         self.manager.transitionToScreen("splashScreen", transitionDirection="right")
 
     def on_user_entry_pressed(self, identifier):
+        if self.actions.is_blocked("link"):
+            return
         selectedPatron = self.manager.database.getPatronData(patronID=identifier)
 
         def on_confirm(*args):
@@ -65,9 +69,18 @@ class LinkCardScreen(Screen):
             else LinkCardConfirmationPopup.EXISTING_CARD
         )
 
-        popup = LinkCardConfirmationPopup(
+        if not self.actions.try_start("link"):
+            return
+        self.link_card_popup = LinkCardConfirmationPopup(
             patron_to_edit=selectedPatron,
             change_type=change_type,
         )
-        popup.bind(on_confirm=on_confirm)
-        popup.open()
+        self.link_card_popup.bind(
+            on_confirm=on_confirm,
+            on_dismiss=self._clear_link_card_popup,
+        )
+        self.link_card_popup.open()
+
+    def _clear_link_card_popup(self, *_args):
+        self.actions.finish("link")
+        self.link_card_popup = None

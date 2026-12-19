@@ -276,3 +276,36 @@ async def test_create_user_with_new_card_from_login_screen(app_with_nothing):
         len(app_with_nothing.screenManager.database.getAllPatrons())
         == number_of_patrons_before + 1
     )
+
+
+@pytest.mark.asyncio
+async def test_duplicate_register_adds_single_patron(app_with_nothing):
+    app = app_with_nothing
+    number_of_patrons_before = len(app.screenManager.database.getAllPatrons())
+
+    app.screenManager.current_screen.onPressed()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    app.screenManager.current_screen.createNewUserButtonClicked()
+    await wait_for_screen(app.screenManager, "createUserScreen")
+    screen = app.screenManager.current_screen
+    screen.ids.firstNameInput.setText("Double")
+    screen.ids.lastNameInput.setText("Tap")
+
+    screen.registerUser()
+    screen.registerUser()
+
+    await wait_for_screen(app.screenManager, "loginScreen")
+    assert (
+        len(app.screenManager.database.getAllPatrons()) == number_of_patrons_before + 1
+    )
+
+    app.screenManager.current_screen.createNewUserButtonClicked()
+    await wait_for_screen(app.screenManager, "createUserScreen")
+    screen = app.screenManager.current_screen
+    screen.ids.firstNameInput.setText("Second")
+    screen.ids.lastNameInput.setText("User")
+    screen.registerUser()
+    await wait_for_screen(app.screenManager, "loginScreen")
+    assert (
+        len(app.screenManager.database.getAllPatrons()) == number_of_patrons_before + 2
+    )

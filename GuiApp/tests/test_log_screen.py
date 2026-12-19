@@ -167,6 +167,34 @@ async def test_refresh_logs_keeps_only_last_5000_lines(app, fake_log_dir, monkey
 
 
 @pytest.mark.asyncio
+async def test_clear_logs_duplicate_taps_open_single_popup(app, fake_log_dir):
+    screen = await open_log_screen(app)
+
+    screen.ids.clearLogsButton.dispatch("on_release")
+    screen.ids.clearLogsButton.dispatch("on_release")
+    await wait_until_stable(
+        lambda: find_clear_popup() is not None and find_clear_popup().height,
+        frames=2,
+    )
+
+    popups = [
+        child for child in Window.children if isinstance(child, RemoveConfirmationPopup)
+    ]
+    assert len(popups) == 1
+
+    press_button_with_text(popups[0], "Cancel").dispatch("on_release")
+    await wait_for(lambda: popups[0].parent is None, message="popup was not dismissed")
+    assert find_clear_popup() is None
+
+    await open_clear_logs_popup(screen)
+    assert find_clear_popup() is not None
+    press_button_with_text(find_clear_popup(), "Cancel").dispatch("on_release")
+    await wait_for(
+        lambda: find_clear_popup() is None, message="second popup was not dismissed"
+    )
+
+
+@pytest.mark.asyncio
 async def test_clear_logs_cancel_keeps_files_and_rows(app, fake_log_dir):
     log_file = fake_log_dir / "snackattack.log"
     log_file.write_text("keep me\n", encoding="utf-8")

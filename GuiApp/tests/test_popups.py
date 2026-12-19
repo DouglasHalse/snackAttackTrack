@@ -12,6 +12,7 @@ from widgets.popups.addedSnackPricePopup import AddedSnackPricePopup
 from widgets.popups.creditsAnimationPopup import CreditsAnimationPopup
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.popups.removalReasonPopup import RemovalReasonPopup
+from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
 
 
 def find_popup(popup_class):
@@ -117,6 +118,98 @@ async def test_removal_reason_popup_cancel_dispatches_canceled_and_dismisses(
     await wait_for(lambda: popup.parent is None, message="popup was not dismissed")
 
     assert canceled == [True]
+
+
+@pytest.mark.asyncio
+async def test_removal_reason_popup_dispatches_selection_once(app_with_nothing):
+    popup = await open_popup(RemovalReasonPopup())
+    reasons = []
+    popup.bind(on_selection=lambda _instance, reason: reasons.append(reason))
+
+    popup.ids.damagedButton.dispatch("on_release")
+    popup.ids.damagedButton.dispatch("on_release")
+    await wait_for(lambda: popup.parent is None, message="popup was not dismissed")
+
+    assert reasons == [LostSnackReason.DAMAGED]
+
+    canceled = []
+    popup.bind(on_canceled=lambda *args: canceled.append(True))
+    await open_popup(popup)
+    popup.ids.cancelButton.dispatch("on_release")
+    await wait_for(lambda: popup.parent is None, message="popup was not dismissed")
+
+    assert canceled == [True]
+
+
+@pytest.mark.asyncio
+async def test_added_snack_price_popup_dispatches_selection_once(app_with_nothing):
+    popup = await open_popup(AddedSnackPricePopup())
+    selected_prices = []
+    popup.bind(on_selection=lambda _instance, price: selected_prices.append(price))
+    popup.ids.priceInput.setText("12.50")
+
+    popup.ids.confirmButton.dispatch("on_release")
+    popup.ids.confirmButton.dispatch("on_release")
+    await wait_for(lambda: popup.parent is None, message="popup was not dismissed")
+
+    assert selected_prices == [Credits("12.50")]
+
+
+@pytest.mark.asyncio
+async def test_added_snack_price_popup_allows_retry_after_invalid_price(
+    app_with_nothing,
+):
+    popup = await open_popup(AddedSnackPricePopup())
+    selected_prices = []
+    popup.bind(on_selection=lambda _instance, price: selected_prices.append(price))
+    popup.ids.priceInput.setText("-1")
+
+    popup.ids.confirmButton.dispatch("on_release")
+    await wait_for(
+        lambda: find_popup(ErrorMessagePopup) is not None,
+        message="error popup did not open",
+    )
+    error_popup = find_popup(ErrorMessagePopup)
+    close_popup(error_popup)
+
+    popup.ids.priceInput.setText("3.00")
+    popup.ids.confirmButton.dispatch("on_release")
+    await wait_for(lambda: popup.parent is None, message="popup was not dismissed")
+
+    assert selected_prices == [Credits("3.00")]
+
+
+@pytest.mark.asyncio
+async def test_remove_confirmation_popup_dispatches_handlers_once(app_with_nothing):
+    removed = []
+    canceled = []
+    popup = await open_popup(RemoveConfirmationPopup(question_text="Remove?"))
+    popup.bind(
+        on_removed=lambda *args: removed.append(True),
+        on_canceled=lambda *args: canceled.append(True),
+    )
+
+    popup.remove_button_pressed()
+    popup.remove_button_pressed()
+
+    await wait_for(lambda: popup.parent is None, message="popup was not dismissed")
+    assert removed == [True]
+    assert not canceled
+
+    canceled = []
+    removed = []
+    popup = await open_popup(RemoveConfirmationPopup(question_text="Cancel?"))
+    popup.bind(
+        on_removed=lambda *args: removed.append(True),
+        on_canceled=lambda *args: canceled.append(True),
+    )
+
+    popup.cancel_button_pressed()
+    popup.cancel_button_pressed()
+
+    await wait_for(lambda: popup.parent is None, message="popup was not dismissed")
+    assert canceled == [True]
+    assert not removed
 
 
 @pytest.mark.asyncio

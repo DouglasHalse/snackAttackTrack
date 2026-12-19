@@ -1,8 +1,9 @@
 from kivy.uix.modalview import ModalView
 from app_types import UserData
+from widgets.popups.oneShotPopup import OneShotPopupMixin
 
 
-class LinkCardConfirmationPopup(ModalView):
+class LinkCardConfirmationPopup(OneShotPopupMixin, ModalView):
     NEW_CARD = 0
     EXISTING_CARD = 1
 
@@ -28,10 +29,14 @@ class LinkCardConfirmationPopup(ModalView):
             self.ids.question.text = "Are you sure you want to change the linked card?"
 
     def on_confirm_button_release(self):
+        if not self.claim_once():
+            return
         self.dispatch("on_confirm")
         self.dismiss()
 
     def on_cancel_button_release(self):
+        if not self.claim_once():
+            return
         self.dismiss()
 
     def on_confirm(self):

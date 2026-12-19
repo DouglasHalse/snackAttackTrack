@@ -4,8 +4,10 @@ import pytest
 from kivy.core.window import Window
 
 from app_types import Credits
-from tests.helpers import assert_error_popup_message, wait_for
+from tests.helpers import assert_error_popup_message, wait_for, wait_for_screen
+from widgets.popups.errorMessagePopup import ErrorMessagePopup
 from widgets.popups.removalReasonPopup import RemovalReasonPopup
+from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
 
 from GuiApp.widgets.editSnacksScreen import EditSnacksScreen
 
@@ -603,3 +605,46 @@ async def test_edit_snack_duplicate_confirm_opens_single_reason_popup(
 
     screen.ids.confirmButton.dispatch("on_release")
     assert screen.remove_snack_reason_popup is not None
+
+
+@pytest.mark.asyncio
+async def test_edit_snack_duplicate_remove_opens_single_confirmation_popup(
+    app_on_edit_snack_screen,
+):
+    app = app_on_edit_snack_screen
+    screen = app.screenManager.current_screen
+
+    screen.ids.removeButton.dispatch("on_release")
+    screen.ids.removeButton.dispatch("on_release")
+
+    popups = [c for c in Window.children if isinstance(c, RemoveConfirmationPopup)]
+    assert popups == [screen.remove_snack_confirmation_popup]
+
+    popups[0].cancel_button_pressed()
+    await wait_for(lambda: popups[0].parent is None, message="popup did not close")
+    assert screen.remove_snack_confirmation_popup is None
+
+    screen.ids.removeButton.dispatch("on_release")
+    assert screen.remove_snack_confirmation_popup is not None
+    screen.remove_snack_confirmation_popup.cancel_button_pressed()
+    await wait_for(
+        lambda: screen.remove_snack_confirmation_popup is None,
+        message="second popup did not close",
+    )
+
+
+@pytest.mark.asyncio
+async def test_stale_edit_snack_confirm_after_leave_is_ignored(
+    app_on_edit_snack_screen,
+):
+    app = app_on_edit_snack_screen
+    screen = app.screenManager.current_screen
+    screen.ids.confirmButton.dispatch("on_release")
+    await wait_for_screen(app.screenManager, "editSnacksScreen")
+    errors_before = [c for c in Window.children if isinstance(c, ErrorMessagePopup)]
+
+    screen.onConfirm()
+
+    assert [
+        c for c in Window.children if isinstance(c, ErrorMessagePopup)
+    ] == errors_before

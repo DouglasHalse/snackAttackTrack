@@ -177,6 +177,7 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         )
         self.winPopup.open()
 
+        self.actions.finish("spin")
         self.isSpinning = False
 
         self.ids.spin_button.disabled = False
@@ -219,22 +220,23 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         self.stash_selected_snacks()
 
     def _clear_insufficient_funds_popup(self, *_args):
+        self.actions.finish("spin")
         self.insufficient_funds_popup = None
 
     def onSpinButtonPressed(self, *largs):
-        # A duplicated touch fires on_release twice; ignore the second one.
-        if self.isSpinning:
-            logger.debug("Ignoring repeated spin activation")
-            return
-
         selected_snacks = self.get_selected_snacks()
+        if len(selected_snacks) < 2:
+            return
 
         cost_to_spin = self.caluclate_cost_to_spin(selected_snacks)
 
         currentPatron = self.manager.getCurrentPatron()
+
+        # A duplicated touch fires on_release twice; ignore the second one.
+        if not self.actions.try_start("spin"):
+            return
+
         if currentPatron.totalCredits < cost_to_spin:
-            if self.insufficient_funds_popup is not None:
-                return
             credits_needed = cost_to_spin - currentPatron.totalCredits
             logger.warning(
                 "Insufficient funds for gamble: patronId=%s balance=%.2f needed=%.2f",

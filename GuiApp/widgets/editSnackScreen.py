@@ -22,7 +22,6 @@ class EditSnackScreen(GridLayoutScreen):
         self.added_snack_popup = None
         self.remove_snack_confirmation_popup = None
         self.remove_snack_reason_popup = None
-        self._confirm_in_progress = False
 
     def on_back_button_pressed(self, *args):
         self.manager.transitionToScreen("editSnacksScreen", transitionDirection="right")
@@ -42,7 +41,7 @@ class EditSnackScreen(GridLayoutScreen):
         super().on_leave(*args)
 
     def on_snack_to_edit(self, _, value):
-        self._confirm_in_progress = False
+        self.actions.finish("confirm")
         if value:
             self.ids.snackNameInput.setText(value.snackName)
             self.ids.snackQuantityInput.setText(str(value.quantity))
@@ -53,13 +52,19 @@ class EditSnackScreen(GridLayoutScreen):
             self.ids.snackPriceInput.setText("PRICE")
 
     def _clear_confirm_popup(self, *_args):
-        self._confirm_in_progress = False
+        self.actions.finish("confirm")
         self.added_snack_popup = None
         self.remove_snack_reason_popup = None
 
+    def _clear_remove_confirmation_popup(self, *_args):
+        self.actions.finish("remove")
+        self.remove_snack_confirmation_popup = None
+
     def onConfirm(self):  # pylint: disable=too-many-return-statements
-        if self._confirm_in_progress:
-            logger.debug("Ignoring repeated confirm activation")
+        if (
+            self.actions.is_blocked("confirm")
+            or self.manager.current != "editSnackScreen"
+        ):
             return
 
         newSnackName = self.ids["snackNameInput"].getText()
@@ -88,8 +93,9 @@ class EditSnackScreen(GridLayoutScreen):
             ErrorMessagePopup(errorMessage="Price cannot be 0").open()
             return
 
+        if not self.actions.try_start("confirm"):
+            return
         if newSnackQuantity < self.snack_to_edit.quantity:
-            self._confirm_in_progress = True
             self.remove_snack_reason_popup = RemovalReasonPopup()
 
             def on_reason_selected(_, reason: LostSnackReason):
@@ -118,7 +124,6 @@ class EditSnackScreen(GridLayoutScreen):
             )
             self.remove_snack_reason_popup.open()
         elif newSnackQuantity > self.snack_to_edit.quantity:
-            self._confirm_in_progress = True
             self.added_snack_popup = AddedSnackPricePopup()
 
             def on_price_confirmed(_, total_added_value: Credits):
@@ -144,7 +149,6 @@ class EditSnackScreen(GridLayoutScreen):
             )
             self.added_snack_popup.open()
         else:
-            self._confirm_in_progress = True
             logger.info(
                 "Snack edited (no qty change): name='%s' price -> %.2f",
                 self.snack_to_edit.snackName,
@@ -191,6 +195,9 @@ class EditSnackScreen(GridLayoutScreen):
         self.manager.transitionToScreen("editSnacksScreen", transitionDirection="right")
 
     def onRemove(self):
+        if self.actions.is_blocked("remove"):
+            return
+
         def on_removed_callback(*args):
             self.remove_snack_reason_popup = RemovalReasonPopup()
 
@@ -221,8 +228,13 @@ class EditSnackScreen(GridLayoutScreen):
             self.remove_snack_reason_popup.bind(on_selection=on_reason_selected)
             self.remove_snack_reason_popup.open()
 
+        if not self.actions.try_start("remove"):
+            return
         self.remove_snack_confirmation_popup = RemoveConfirmationPopup(
             question_text=f"Are you sure you want to remove {self.snack_to_edit.snackName}?",
         )
-        self.remove_snack_confirmation_popup.bind(on_removed=on_removed_callback)
+        self.remove_snack_confirmation_popup.bind(
+            on_removed=on_removed_callback,
+            on_dismiss=self._clear_remove_confirmation_popup,
+        )
         self.remove_snack_confirmation_popup.open()

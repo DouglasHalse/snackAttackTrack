@@ -1,7 +1,10 @@
 import pytest
+from kivy.core.window import Window
 
 from app_types import Credits, TransactionType, presentableFullName
-from tests.helpers import assert_error_popup_message
+from tests.helpers import assert_error_popup_message, wait_for, wait_for_screen
+from widgets.popups.errorMessagePopup import ErrorMessagePopup
+from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
 
 
 @pytest.mark.asyncio
@@ -569,3 +572,63 @@ async def test_edit_user_duplicate_confirm_records_single_edit_transaction(
         if t.transactionType == TransactionType.EDIT
     ]
     assert len(edit_transactions) == 1
+
+
+@pytest.mark.asyncio
+async def test_edit_user_duplicate_remove_opens_single_confirmation_popup(
+    app_with_only_users,
+):
+    app = app_with_only_users
+    db = app.screenManager.database
+    user_id = db.getPatronIdByCardId("987654321")
+    app.screenManager.get_screen("editUserScreen").user_to_edit = db.getPatronData(
+        user_id
+    )
+    app.screenManager.current = "editUserScreen"
+    edit_screen = app.screenManager.current_screen
+    remove_button = next(
+        child
+        for child in edit_screen.walk()
+        if getattr(child, "text", None) == "Remove" and hasattr(child, "on_release")
+    )
+
+    remove_button.dispatch("on_release")
+    remove_button.dispatch("on_release")
+
+    popups = [c for c in Window.children if isinstance(c, RemoveConfirmationPopup)]
+    assert popups == [edit_screen.remove_confirmation_popup]
+
+    popups[0].cancel_button_pressed()
+    await wait_for(lambda: popups[0].parent is None, message="popup did not close")
+    assert edit_screen.remove_confirmation_popup is None
+
+    remove_button.dispatch("on_release")
+    assert edit_screen.remove_confirmation_popup is not None
+    edit_screen.remove_confirmation_popup.cancel_button_pressed()
+    await wait_for(
+        lambda: edit_screen.remove_confirmation_popup is None,
+        message="second popup did not close",
+    )
+
+
+@pytest.mark.asyncio
+async def test_stale_edit_user_confirm_after_leave_is_ignored(app_with_only_users):
+    app = app_with_only_users
+    db = app.screenManager.database
+    user_id = db.getPatronIdByCardId("987654321")
+    app.screenManager.login(user_id)
+    app.screenManager.get_screen("editUserScreen").user_to_edit = db.getPatronData(
+        user_id
+    )
+    app.screenManager.current = "editUserScreen"
+    edit_screen = app.screenManager.current_screen
+
+    edit_screen.onConfirm()
+    await wait_for_screen(app.screenManager, "editUsersScreen")
+    errors_before = [c for c in Window.children if isinstance(c, ErrorMessagePopup)]
+
+    edit_screen.onConfirm()
+
+    assert [
+        c for c in Window.children if isinstance(c, ErrorMessagePopup)
+    ] == errors_before

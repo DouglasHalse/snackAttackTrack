@@ -233,6 +233,56 @@ async def test_confirm_card_already_owned_by_selected_patron_succeeds(
 
 
 @pytest.mark.asyncio
+async def test_link_card_confirmation_popup_dispatches_confirm_once(
+    app_with_only_users,
+):
+    app = app_with_only_users
+    db = app.screenManager.database
+    patron_id = db.getPatronIdByCardId("987654321")
+
+    screen = await goto_link_card_screen(app, card_id="8888888")
+    screen.on_user_entry_pressed(patron_id)
+    popup = find_popup(LinkCardConfirmationPopup)
+    confirmations = []
+    popup.bind(on_confirm=lambda *args: confirmations.append(True))
+
+    popup.on_confirm_button_release()
+    popup.on_confirm_button_release()
+
+    assert confirmations == [True]
+    await wait_for_screen(app.screenManager, "splashScreen")
+    assert db.getPatronData(patron_id).employeeID == "8888888"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_user_entry_opens_single_link_card_popup(app_with_only_users):
+    app = app_with_only_users
+    patron_id = app.screenManager.database.getPatronIdByCardId("987654321")
+    screen = await goto_link_card_screen(app, card_id="8888888")
+
+    screen.on_user_entry_pressed(patron_id)
+    screen.on_user_entry_pressed(patron_id)
+
+    popups = [
+        child
+        for child in Window.children
+        if isinstance(child, LinkCardConfirmationPopup)
+    ]
+    assert popups == [screen.link_card_popup]
+
+    popups[0].on_cancel_button_release()
+    await wait_for(lambda: popups[0].parent is None, message="popup did not close")
+    assert screen.link_card_popup is None
+
+    screen.on_user_entry_pressed(patron_id)
+    assert screen.link_card_popup is not None
+    screen.link_card_popup.on_cancel_button_release()
+    await wait_for(
+        lambda: screen.link_card_popup is None, message="second popup did not close"
+    )
+
+
+@pytest.mark.asyncio
 async def test_confirmation_popup_new_card_text(app_with_nothing):
     popup = LinkCardConfirmationPopup(
         patron_to_edit=make_patron(),
@@ -290,6 +340,29 @@ async def test_confirmation_popup_confirm_button_dispatches_and_dismisses(
         lambda: find_popup(LinkCardConfirmationPopup) is None,
         message="confirmation popup did not dismiss",
     )
+
+
+@pytest.mark.asyncio
+async def test_confirmation_popup_reopen_resets_one_shot_state(app_with_nothing):
+    popup = LinkCardConfirmationPopup(patron_to_edit=make_patron(), change_type=0)
+    confirmations = []
+    popup.bind(on_confirm=lambda *_: confirmations.append(True))
+
+    popup.open()
+    popup.on_confirm_button_release()
+    await wait_for(
+        lambda: find_popup(LinkCardConfirmationPopup) is None,
+        message="confirmation popup did not dismiss",
+    )
+
+    popup.open()
+    popup.on_confirm_button_release()
+    await wait_for(
+        lambda: find_popup(LinkCardConfirmationPopup) is None,
+        message="confirmation popup did not dismiss after reopening",
+    )
+
+    assert confirmations == [True, True]
 
 
 @pytest.mark.asyncio
