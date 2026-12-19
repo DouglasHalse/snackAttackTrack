@@ -5,8 +5,8 @@
       "title": "fix(popups): :bug: Fit popup text inside confirmation, win and Wi-Fi password popups",
       "branch": "fix/popup-text-fit",
       "baseSha": "95e2310288bc33595ea6c196767cdd2c591b8b7c",
-      "headSha": "40b252ec30bca804c383784240b6756992557289",
-      "updated": "2026-12-19T11:41:46Z",
+      "headSha": "084fa8154e2d3d78108a36b2177c4591aa4cc7bf",
+      "updated": "2026-12-19T12:00:57Z",
       "state": "open",
       "changed": 0,
       "added": 0,
@@ -28,5 +28,5 @@
       "mergedAt": "2026-12-19T10:48:05Z"
     }
   ],
-  "generated": "2026-12-19T11:41:59Z"
+  "generated": "2026-12-19T12:01:09Z"
 }
