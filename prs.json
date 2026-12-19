@@ -1,4 +1,17 @@
 {
-  "prs": [],
-  "generated": "2026-12-19T10:24:28Z"
+  "prs": [
+    {
+      "number": 403,
+      "title": "Smoke test: visual diff workflow",
+      "branch": "test/visual-diff-smoke",
+      "baseSha": "7994b8cfd9ff5ea398ed6bc26e32de033d4c8108",
+      "headSha": "059252f6bac607c26f67751d4373eb8681454c42",
+      "updated": "2026-12-19T10:26:50Z",
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "total": 21
+    }
+  ],
+  "generated": "2026-12-19T10:27:07Z"
 }
