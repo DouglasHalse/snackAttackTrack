@@ -1,39 +1,45 @@
 #:kivy 2.1.0     
 
 <LinkCardConfirmationPopup>:
-    size_hint: (0.8, 0.6)
+    size_hint: (0.8, None)
+    height: linkCardConfirmationContent.height
     auto_dismiss: True
     RoundedTwoColorGridLayout:
+        id: linkCardConfirmationContent
         center_x: True
         cols: 1
-        size_hint: (1, 1)
+        size_hint_y: None
+        height: self.minimum_height
         padding: '25dp'
         Widget: # Vertical Spacer
-            size_hint_y: 0.1
+            size_hint_y: None
+            height: '8dp'
         Label:
             id: title
             size_hint_y: None
-            height: (self.width / 14) * 2
+            height: self.texture_size[1]
             font_size: self.width / 16
-            text_size: self.size
+            text_size: self.width, None
             halign: 'center'
             valign: 'middle'
-            bold: True            
+            bold: True
             text: 'Add/Update linked card'
         Widget: # Vertical Spacer
-            size_hint_y: 0.2
+            size_hint_y: None
+            height: '12dp'
         Label:
             id: question
             size_hint_y: None
-            height: (self.width / 18) * 2
+            height: self.texture_size[1]
             font_size: self.width / 20
-            text_size: self.size
+            text_size: self.width, None
             halign: 'center'
             valign: 'middle'
-            bold: True            
+            bold: True
             text: 'UNDEFINED'
         Widget: # Vertical Spacer
-            size_hint_y: 0.3
+            size_hint_y: None
+            height: '16dp'
         GridLayout:
             rows: 1
             size_hint: (1, None)

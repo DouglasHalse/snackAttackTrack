@@ -1,7 +1,8 @@
 #:kivy 2.1.0
 
 <RemoveConfirmationPopup>:
-    size_hint: (0.8,0.6)
+    size_hint: (0.8, None)
+    height: removeConfirmationContent.height
     canvas:
         Color:
             rgba: app.colors["secondary_background"]
@@ -9,12 +10,17 @@
             pos: self.pos
             size: self.size
     GridLayout:
+        id: removeConfirmationContent
         cols: 1
         padding: 30
         spacing: 30
+        size_hint_y: None
+        height: self.minimum_height
         Label:
             id: question_label
-            text_size: self.size
+            text_size: self.width, None
+            size_hint_y: None
+            height: self.texture_size[1]
             font_size: self.width / 16
             halign: 'center'
             valign: 'middle'

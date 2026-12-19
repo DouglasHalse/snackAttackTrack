@@ -1,39 +1,10 @@
-from kivy.core.text import Label as CoreLabel
 from kivy.properties import NumericProperty, StringProperty
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
 from widgets.uiElements.layouts import ClickableRoundedTwoColorGridLayout
 from widgets.uiElements.behaviors import PressAnimator
-
-_BASE_FONT_WIDTH_DIVISOR = 8.0
-_FIT_TEXT_WIDTH_RATIO = 0.87
-
-
-def _measure_bold_text_width(text, font_size):
-    label = CoreLabel(text=text, font_size=font_size, bold=True)
-    label.refresh()
-    return label.texture.size[0]
-
-
-def fit_label_font_size(text, width):
-    """Largest font size up to ``width / 8`` that keeps the text within 87% of ``width``."""
-    base_font_size = width / _BASE_FONT_WIDTH_DIVISOR
-    if not text or width <= 0:
-        return base_font_size
-    max_text_width = width * _FIT_TEXT_WIDTH_RATIO
-    measured_width = _measure_bold_text_width(text, base_font_size)
-    if measured_width <= max_text_width:
-        return base_font_size
-    font_size = base_font_size * max_text_width / measured_width
-    # Glyph widths round to whole pixels: re-measure and shrink until the
-    # rendered text is genuinely within the limit.
-    for _ in range(4):
-        measured_width = _measure_bold_text_width(text, font_size)
-        if measured_width <= max_text_width:
-            break
-        font_size *= max_text_width / measured_width
-    return font_size
+from widgets.uiElements.textFit import fit_label_font_size
 
 
 class ClickableBoxLayout(ButtonBehavior, BoxLayout):
