@@ -3,8 +3,8 @@
   "title": "fix(popups): :bug: Fit popup text inside confirmation, win and Wi-Fi password popups",
   "branch": "fix/popup-text-fit",
   "baseSha": "95e2310288bc33595ea6c196767cdd2c591b8b7c",
-  "headSha": "084fa8154e2d3d78108a36b2177c4591aa4cc7bf",
-  "generated": "2026-12-19T12:00:57Z",
+  "headSha": "f45caaec0ce87d67e20cd341222fbfaa8dac8d0b",
+  "generated": "2026-12-19T12:05:21Z",
   "prUrl": "https://github.com/DouglasHalse/snackAttackTrack/pull/405",
   "screens": [
     {
