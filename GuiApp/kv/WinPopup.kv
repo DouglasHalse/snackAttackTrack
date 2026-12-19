@@ -31,7 +31,7 @@
             text_size: self.size
             halign: 'center'
             valign: 'middle'
-            font_size: self.width / 18
+            font_size: root.fitted_font_size if root.fitted_font_size else self.width / 18
             bold: True
             text: 'You won: \n???'
         Widget:

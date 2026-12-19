@@ -84,7 +84,10 @@
             id: ssidLabel
             text: "Connect to Wi-Fi"
             size_hint_y: None
-            height: 34
+            height: max(34, self.texture_size[1])
+            text_size: self.width, None
+            halign: 'center'
+            valign: 'middle'
             bold: True
             font_size: 24
         TextInput:
