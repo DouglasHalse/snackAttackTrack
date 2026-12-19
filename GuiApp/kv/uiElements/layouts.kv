@@ -11,14 +11,16 @@
             blur_radius: 8 - root.press_offset
             spread_radius: -1 - root.press_offset, -1 - root.press_offset
             border_radius: 10, 10, 10, 10
+        # The translucent base layers use plain RoundedRectangle: a translucent
+        # SmoothRoundedRectangle's AA fringe escapes enclosing stencil clips.
         Color:
             rgba: [c * 0.65 for c in (1, 1, 1, 1)]
-        SmoothRoundedRectangle:
+        RoundedRectangle:
             pos: self.pos
             size: self.size
         Color:
             rgba: [c * 0.65 for c in app.colors["button"]]
-        SmoothRoundedRectangle:
+        RoundedRectangle:
             pos: (self.pos[0], self.pos[1])
             size: (self.width, self.height)
         Color:
