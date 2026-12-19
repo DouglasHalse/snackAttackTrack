@@ -31,6 +31,8 @@ def copy_site(pages_dir, site_dir):
         if item.is_file():
             shutil.copyfile(item, pages_dir / item.name)
     (pages_dir / ".nojekyll").write_text("", encoding="utf-8")
+    if not (pages_dir / "prs.json").is_file():
+        write_index(pages_dir, {"prs": []})
 
 
 def publish_pr(args):
