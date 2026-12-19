@@ -35,6 +35,33 @@ def copy_site(pages_dir, site_dir):
         write_index(pages_dir, {"prs": []})
 
 
+def entry_from_data(target, number):
+    data = json.loads((target / "data.json").read_text(encoding="utf-8"))
+    counts = {"changed": 0, "added": 0, "removed": 0}
+    for screen in data.get("screens", []):
+        if screen.get("status") in counts:
+            counts[screen["status"]] += 1
+    return {
+        "number": number,
+        "title": data.get("title", ""),
+        "branch": data.get("branch", ""),
+        "baseSha": data.get("baseSha", ""),
+        "headSha": data.get("headSha", ""),
+        "updated": data.get("generated") or now_iso(),
+        "changed": counts["changed"],
+        "added": counts["added"],
+        "removed": counts["removed"],
+        "total": len(data.get("screens", [])),
+    }
+
+
+def find_entry(index, number):
+    for item in index["prs"]:
+        if int(item["number"]) == number:
+            return item
+    return None
+
+
 def publish_pr(args):
     pages_dir = Path(args.pages)
     summary = json.loads(Path(args.summary).read_text(encoding="utf-8"))
@@ -45,6 +72,9 @@ def publish_pr(args):
         shutil.rmtree(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(args.pr_dir, target)
+    archived = pages_dir / "archive" / str(number)
+    if archived.exists():
+        shutil.rmtree(archived)
 
     index = load_index(pages_dir)
     entry = {
@@ -54,6 +84,7 @@ def publish_pr(args):
         "baseSha": summary["baseSha"],
         "headSha": summary["headSha"],
         "updated": summary.get("updated") or now_iso(),
+        "state": "open",
         "changed": summary["changed"],
         "added": summary["added"],
         "removed": summary["removed"],
@@ -92,6 +123,44 @@ def remove_pr(pages_dir, number):
     return changed
 
 
+def archive_pr(pages_dir, number, merged_at=None):
+    pages_dir = Path(pages_dir)
+    number = int(number)
+    source = pages_dir / "pr" / str(number)
+    target = pages_dir / "archive" / str(number)
+    if source.exists():
+        if target.exists():
+            shutil.rmtree(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(source), str(target))
+
+    index = load_index(pages_dir)
+    entry = find_entry(index, number)
+    if not target.is_dir():
+        if entry is not None:
+            index["prs"] = [
+                item for item in index["prs"] if int(item["number"]) != number
+            ]
+            write_index(pages_dir, index)
+            print(f"PR #{number} had no dashboard files; entry removed")
+            return True
+        print(f"PR #{number} was not published")
+        return False
+
+    if entry is None:
+        entry = entry_from_data(target, number)
+        index["prs"].append(entry)
+    entry["state"] = "merged"
+    entry["mergedAt"] = merged_at or now_iso()
+    write_index(pages_dir, index)
+
+    pr_root = pages_dir / "pr"
+    if pr_root.is_dir() and not any(pr_root.iterdir()):
+        pr_root.rmdir()
+    print(f"archived PR #{number} at archive/{number}")
+    return True
+
+
 def prune(args):
     pages_dir = Path(args.pages)
     keep = {int(value) for value in args.open.split(",") if value.strip()}
@@ -107,6 +176,8 @@ def prune(args):
         index = load_index(pages_dir)
         for item in index["prs"]:
             number = int(item["number"])
+            if item.get("state", "open") != "open":
+                continue
             if number not in keep and number not in stale:
                 stale.append(number)
     for number in stale:
@@ -133,6 +204,14 @@ def main():
     remove_parser.add_argument("--pages", required=True)
     remove_parser.add_argument("--pr-number", required=True)
     remove_parser.set_defaults(func=lambda args: remove_pr(args.pages, args.pr_number))
+
+    archive_parser = subparsers.add_parser("archive-pr")
+    archive_parser.add_argument("--pages", required=True)
+    archive_parser.add_argument("--pr-number", required=True)
+    archive_parser.add_argument("--merged-at", default=None)
+    archive_parser.set_defaults(
+        func=lambda args: archive_pr(args.pages, args.pr_number, args.merged_at)
+    )
 
     prune_parser = subparsers.add_parser("prune")
     prune_parser.add_argument("--pages", required=True)
