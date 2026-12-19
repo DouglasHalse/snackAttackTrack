@@ -15,9 +15,11 @@
             spread_radius: -1 - root.press_offset, -1 - root.press_offset
             border_radius: 10, 10, 10, 10
     canvas:
+        # Plain RoundedRectangle: a translucent SmoothRoundedRectangle draws its
+        # AA fringe through a nested stencil that escapes ScrollView clipping.
         Color:
             rgba: [c * 0.65 for c in app.colors[root.button_color_name]]
-        SmoothRoundedRectangle:
+        RoundedRectangle:
             pos: self.pos
             size: self.size
         Color:
