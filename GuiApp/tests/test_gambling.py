@@ -716,3 +716,71 @@ async def test_gamble_statistics_labels_reflect_spin(app):
     assert user_screen.ids.total_snacks_won.stat_value == "1"
     assert user_screen.ids.total_credits_spent.stat_value == f"{wager:.2f}"
     assert user_screen.ids.total_snacks_purchased.stat_value == "0"
+
+
+@pytest.mark.asyncio
+async def test_spin_button_ignored_while_spinning(app_with_only_users):
+    app = app_with_only_users
+    db = app.screenManager.database
+    db.addSnack("SpinA", 2, "imgA", Credits("5.00"))
+    db.addSnack("SpinB", 2, "imgB", Credits("5.00"))
+
+    await goto_wheel_screen(app)
+    screen = app.screenManager.current_screen
+    patron_id = db.getPatronIdByCardId("555555555")
+
+    screen.ids.spin_button.dispatch("on_release")
+    assert screen.isSpinning is True
+    balance_after_spin = db.getPatronData(patron_id).totalCredits
+    assert balance_after_spin == Credits("6.00")
+
+    screen.ids.spin_button.dispatch("on_release")
+    assert db.getPatronData(patron_id).totalCredits == balance_after_spin
+    assert len(gamble_transactions(app)) == 1
+
+    await wait_for_spin_to_finish(app, screen)
+    assert len(gamble_transactions(app)) == 1
+
+
+@pytest.mark.asyncio
+async def test_duplicate_spin_tap_opens_single_insufficient_funds_popup(app):
+    await login(app, card_id="123456789")
+    app.screenManager.current_screen.ids.gambleOption.dispatch("on_release")
+    await wait_for_screen(app.screenManager, "wheelOfSnacksScreen")
+    screen = app.screenManager.current_screen
+
+    screen.ids.spin_button.dispatch("on_release")
+    screen.ids.spin_button.dispatch("on_release")
+
+    popups = [c for c in Window.children if isinstance(c, InsufficientFundsPopup)]
+    assert popups == [screen.insufficient_funds_popup]
+
+    screen.ids.header.ids.backButton.dispatch("on_release")
+    await wait_for_screen(app.screenManager, "mainUserPage")
+    await wait_for(
+        lambda: not [
+            c for c in Window.children if isinstance(c, InsufficientFundsPopup)
+        ],
+        message="insufficient funds popup was left open after leaving",
+    )
+
+
+@pytest.mark.asyncio
+async def test_wheel_spin_guard_resets_on_reentry(app_with_only_users):
+    app = app_with_only_users
+    db = app.screenManager.database
+    db.addSnack("SpinA", 2, "imgA", Credits("5.00"))
+    db.addSnack("SpinB", 2, "imgB", Credits("5.00"))
+
+    await goto_wheel_screen(app)
+    screen = app.screenManager.current_screen
+    screen.isSpinning = True
+    app.screenManager.transitionToScreen("mainUserPage")
+    await wait_for_screen(app.screenManager, "mainUserPage")
+    app.screenManager.current_screen.ids.gambleOption.dispatch("on_release")
+    await wait_for_screen(app.screenManager, "wheelOfSnacksScreen")
+
+    assert screen.isSpinning is False
+    screen.ids.spin_button.dispatch("on_release")
+    assert screen.isSpinning is True
+    await wait_for_spin_to_finish(app, screen)

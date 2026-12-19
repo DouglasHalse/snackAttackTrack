@@ -1,9 +1,11 @@
 import logging
 
 import pytest
+from kivy.core.window import Window
 
 from app_types import Credits
-from tests.helpers import assert_error_popup_message
+from tests.helpers import assert_error_popup_message, wait_for
+from widgets.popups.removalReasonPopup import RemovalReasonPopup
 
 from GuiApp.widgets.editSnacksScreen import EditSnacksScreen
 
@@ -580,3 +582,24 @@ async def test_edit_snack_remove_snack(
 
     # Should navigate back to edit snacks screen
     assert app_on_edit_snack_screen.screenManager.current == "editSnacksScreen"
+
+
+@pytest.mark.asyncio
+async def test_edit_snack_duplicate_confirm_opens_single_reason_popup(
+    app_on_edit_snack_screen,
+):
+    app = app_on_edit_snack_screen
+    screen = app.screenManager.current_screen
+    screen.ids.snackQuantityInput.setText(str(screen.snack_to_edit.quantity - 1))
+
+    screen.ids.confirmButton.dispatch("on_release")
+    screen.ids.confirmButton.dispatch("on_release")
+
+    popups = [c for c in Window.children if isinstance(c, RemovalReasonPopup)]
+    assert popups == [screen.remove_snack_reason_popup]
+
+    popups[0].cancel_button_pressed()
+    await wait_for(lambda: popups[0].parent is None, message="popup did not close")
+
+    screen.ids.confirmButton.dispatch("on_release")
+    assert screen.remove_snack_reason_popup is not None

@@ -20,6 +20,7 @@ class TopUpPaymentScreen(GridLayoutScreen):
         self.userData: UserData = None
         self.amount_to_be_payed: Credits = None
         self._qrCode = None
+        self._top_up_in_progress = False
         self.ids.header.bind(on_back_button_pressed=self.on_back)
 
     def on_back(self, _):
@@ -32,6 +33,7 @@ class TopUpPaymentScreen(GridLayoutScreen):
         self.amount_to_be_payed = amount
 
     def on_pre_enter(self, *args):
+        self._top_up_in_progress = False
         self.userData = self.manager.getCurrentPatron()
         swishNumber = self.manager.settingsManager.get_setting_value(
             settingName=SettingName.PAYMENT_SWISH_NUMBER
@@ -45,8 +47,13 @@ class TopUpPaymentScreen(GridLayoutScreen):
         return super().on_pre_enter(*args)
 
     def onConfirm(self, *largs):
+        if self._top_up_in_progress:
+            logger.debug("Ignoring repeated top-up confirmation")
+            return
+
         credits_before = self.userData.totalCredits
         credits_after = credits_before + self.amount_to_be_payed
+        self._top_up_in_progress = True
 
         self.manager.database.addTopUpTransaction(
             patronID=self.userData.patronId,
