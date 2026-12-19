@@ -7,11 +7,12 @@
       "baseSha": "0defd6870e8a6e688bef5a1ffce559ffed8188a7",
       "headSha": "0a0f58a11d33ce45cbe8881af0ea6738dc4f05f6",
       "updated": "2026-12-19T14:44:14Z",
-      "state": "open",
+      "state": "merged",
       "changed": 0,
       "added": 0,
       "removed": 0,
-      "total": 52
+      "total": 52,
+      "mergedAt": "2026-12-19T14:56:23Z"
     },
     {
       "number": 405,
@@ -42,5 +43,5 @@
       "mergedAt": "2026-12-19T10:48:05Z"
     }
   ],
-  "generated": "2026-12-19T14:44:25Z"
+  "generated": "2026-12-19T14:56:34Z"
 }
