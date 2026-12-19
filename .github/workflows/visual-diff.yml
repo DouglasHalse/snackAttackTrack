@@ -1,0 +1,281 @@
+name: Visual diff
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: visual-diff-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+
+jobs:
+  capture:
+    name: Capture and compare screens
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.harness.outputs.ok }}
+    steps:
+      - name: Checkout base commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - name: Checkout head commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+
+      - name: Check capture harness
+        id: harness
+        run: |
+          if [ -f base/GuiApp/tests/test_visual_diff_capture.py ] && [ -f head/GuiApp/tests/test_visual_diff_capture.py ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Visual diff skipped: the capture harness is missing from the base or head commit."
+          fi
+
+      - name: Set up Python
+        if: steps.harness.outputs.ok == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+          cache: pip
+          cache-dependency-path: head/requirements-dev.txt
+
+      - name: Install dependencies
+        if: steps.harness.outputs.ok == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r head/requirements-dev.txt
+          sudo apt-get update
+          sudo apt-get install -y xvfb x11-utils
+          sudo apt-get install -y libsdl2-2.0-0 libsdl2-dev libgles2-mesa-dev libgl1-mesa-dev libgl1-mesa-dri mesa-utils gstreamer1.0-plugins-base
+
+      - name: Capture base screens
+        if: steps.harness.outputs.ok == 'true'
+        run: |
+          cd base
+          VISUAL_DIFF_OUT="$GITHUB_WORKSPACE/dist/captures/base" xvfb-run -a -s "-screen 0 1280x720x24" \
+            python -m pytest GuiApp/tests/test_visual_diff_capture.py --schema-version=v3 -q
+
+      - name: Capture head screens
+        if: steps.harness.outputs.ok == 'true'
+        run: |
+          cd head
+          VISUAL_DIFF_OUT="$GITHUB_WORKSPACE/dist/captures/head" xvfb-run -a -s "-screen 0 1280x720x24" \
+            python -m pytest GuiApp/tests/test_visual_diff_capture.py --schema-version=v3 -q
+
+      - name: Compare screens
+        if: steps.harness.outputs.ok == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          python head/.github/visual-diff/compare.py \
+            --base "$GITHUB_WORKSPACE/dist/captures/base" \
+            --head "$GITHUB_WORKSPACE/dist/captures/head" \
+            --out "$GITHUB_WORKSPACE/dist/pr-output" \
+            --number "$PR_NUMBER" \
+            --title "$PR_TITLE" \
+            --branch "$PR_BRANCH" \
+            --base-sha "$BASE_SHA" \
+            --head-sha "$HEAD_SHA" \
+            --pr-url "$PR_URL" \
+            --summary-out "$GITHUB_WORKSPACE/dist/summary.json"
+
+      - name: Upload visual diff artifact
+        if: steps.harness.outputs.ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diff-${{ github.event.pull_request.number }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish dashboard entry
+    needs: capture
+    if: github.event_name == 'pull_request' && github.event.action != 'closed' && needs.capture.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout pull request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: tool
+          sparse-checkout: |
+            .github/visual-diff
+
+      - name: Download visual diff artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: visual-diff-${{ github.event.pull_request.number }}
+          path: dist
+
+      - name: Publish to gh-pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PAGES_COMMIT_MESSAGE: "visual diff: PR #${{ github.event.pull_request.number }}"
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash tool/.github/visual-diff/update-pages.sh tool/.github/visual-diff/publish.py publish-pr \
+            --site tool/.github/visual-diff/site \
+            --pr-dir dist/pr-output \
+            --summary dist/summary.json \
+            --pr-number "$PR_NUMBER"
+
+      - name: Update pull request comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const summary = JSON.parse(fs.readFileSync('dist/summary.json', 'utf8'));
+            const number = context.payload.pull_request.number;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const baseUrl = `https://${owner}.github.io/${repo}/`;
+            const dashboardUrl = `${baseUrl}#/pr/${number}`;
+            const marker = '<!-- visual-diff-dashboard -->';
+            const rank = { changed: 0, added: 1, removed: 2 };
+            const rows = (summary.screens || [])
+              .filter((screen) => screen.status !== 'unchanged')
+              .sort(
+                (a, b) =>
+                  (rank[a.status] ?? 9) - (rank[b.status] ?? 9) ||
+                  (b.changedPct || 0) - (a.changedPct || 0)
+              );
+            let body = `${marker}\n## Visual diff\n\n`;
+            if (rows.length === 0) {
+              body += `No visual changes detected. [Open the dashboard](${dashboardUrl}).`;
+            } else {
+              const parts = [];
+              if (summary.changed) parts.push(`${summary.changed} changed`);
+              if (summary.added) parts.push(`${summary.added} added`);
+              if (summary.removed) parts.push(`${summary.removed} removed`);
+              body += `${parts.join(' · ')} of ${summary.total} screens — [open the dashboard](${dashboardUrl})\n\n`;
+              body += '| Screen | Change |\n| --- | --- |\n';
+              for (const screen of rows.slice(0, 25)) {
+                const label =
+                  screen.status === 'changed'
+                    ? `${screen.changedPct.toFixed(2)}% changed`
+                    : screen.status === 'added'
+                      ? 'Added'
+                      : 'Removed';
+                body += `| [${screen.name}](${baseUrl}#/pr/${number}/${screen.id}) | ${label} |\n`;
+              }
+              if (rows.length > 25) {
+                body += `\n_${rows.length - 25} more screens on the dashboard._\n`;
+              }
+            }
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: number,
+              per_page: 100,
+            });
+            const existing = comments.find(
+              (comment) =>
+                comment.user &&
+                comment.user.type === 'Bot' &&
+                (comment.body || '').includes(marker)
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: number,
+                body,
+              });
+            }
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, body.replace(marker, '') + '\n');
+            }
+
+  cleanup:
+    name: Remove closed pull request entry
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Remove dashboard entry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ALLOW_ORPHAN: "0"
+          PAGES_COMMIT_MESSAGE: "visual diff: remove PR #${{ github.event.pull_request.number }}"
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash .github/visual-diff/update-pages.sh .github/visual-diff/publish.py remove-pr \
+            --pr-number "$PR_NUMBER"
+
+  site:
+    name: Update dashboard shell
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Publish site files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PAGES_COMMIT_MESSAGE: "visual diff: update dashboard shell"
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash .github/visual-diff/update-pages.sh .github/visual-diff/publish.py publish-site \
+            --site .github/visual-diff/site
+
+  prune:
+    name: Prune stale dashboard entries
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Prune entries without an open pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALLOW_ORPHAN: "0"
+          PAGES_COMMIT_MESSAGE: "visual diff: prune stale entries"
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          OPEN=$(gh pr list --state open --limit 200 --json number --jq '[.[].number] | join(",")')
+          echo "Open pull requests: ${OPEN:-none}"
+          bash .github/visual-diff/update-pages.sh .github/visual-diff/publish.py prune --open "$OPEN"
