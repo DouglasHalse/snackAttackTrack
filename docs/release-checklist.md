@@ -86,7 +86,7 @@ recovery and launcher/guard/OS changes require the image.
 - [ ] Flash the image and verify the kiosk boots, System Settings shows
       `Version X.Y.Z`, and Updates says `Up to date`.
 - [ ] Optional future-release test: publish `vX.Y.(Z+1)` (for example
-      `v0.1.1` after `v0.1.0`), open System Settings on the Pi, tap the green
+      `v0.1.2` after `v0.1.1`), open System Settings on the Pi, tap the green
       Update button and verify it restarts into the new version and clears the
       update journal.
 

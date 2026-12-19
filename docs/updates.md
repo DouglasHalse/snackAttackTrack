@@ -11,7 +11,7 @@ is available on GitHub Releases.
 - Opening System Settings starts an asynchronous check of the GitHub Releases
   API for `DouglasHalse/snackAttackTrack` (cached for five minutes). Drafts and
   prereleases are ignored; semantic versions are read from the release tag
-  (`v0.1.0`) or release name, and the highest version is compared
+  (`v0.1.1`) or release name, and the highest version is compared
   with `APP_VERSION`.
 - If a newer release exists, the Update button in the version row lights up
   (green and enabled). Tapping it runs a crash-safe update transaction:

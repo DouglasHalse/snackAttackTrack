@@ -141,7 +141,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Verify a release includes the required Pi image assets"
     )
-    parser.add_argument("tag", help="Release tag, for example v0.1.0")
+    parser.add_argument("tag", help="Release tag, for example v0.1.1")
     parser.add_argument(
         "--wait",
         type=float,
