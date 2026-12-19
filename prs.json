@@ -1,4 +1,17 @@
 {
-  "prs": [],
-  "generated": "2026-12-19T10:27:57Z"
+  "prs": [
+    {
+      "number": 402,
+      "title": "fix(app): :bug: Ignore repeated activation of buy, spin and confirm handlers",
+      "branch": "fix/issue-303-buy-reentry",
+      "baseSha": "7994b8cfd9ff5ea398ed6bc26e32de033d4c8108",
+      "headSha": "a34d86cf65a8cf4f6205a5c7eed765f4e10118bc",
+      "updated": "2026-12-19T10:41:29Z",
+      "changed": 0,
+      "added": 0,
+      "removed": 0,
+      "total": 21
+    }
+  ],
+  "generated": "2026-12-19T10:41:44Z"
 }
