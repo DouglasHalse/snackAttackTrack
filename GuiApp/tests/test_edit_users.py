@@ -1,6 +1,6 @@
 import pytest
 
-from app_types import Credits, presentableFullName
+from app_types import Credits, TransactionType, presentableFullName
 from tests.helpers import assert_error_popup_message
 
 
@@ -540,3 +540,32 @@ async def test_edit_user_screen_refresh(app_with_only_users):
 
     # Verify screen loaded (data should be refreshed)
     assert app.screenManager.current == "editUsersScreen"
+
+
+@pytest.mark.asyncio
+async def test_edit_user_duplicate_confirm_records_single_edit_transaction(
+    app_with_only_users,
+):
+    app = app_with_only_users
+    db = app.screenManager.database
+    user_id = db.getPatronIdByCardId("987654321")
+    user = db.getPatronData(user_id)
+    db.addCredits(user.patronId, Credits("50.00"))
+    user = db.getPatronData(user_id)
+    app.screenManager.login(user_id)
+    app.screenManager.get_screen("editUserScreen").user_to_edit = user
+    app.screenManager.current = "editUserScreen"
+
+    edit_screen = app.screenManager.current_screen
+    edit_screen.ids.creditsInput.setText("100.00")
+    edit_screen.onConfirm()
+    edit_screen.onConfirm()
+
+    assert app.screenManager.current == "editUsersScreen"
+    assert db.getPatronData(user_id).totalCredits == Credits("100.00")
+    edit_transactions = [
+        t
+        for t in db.getTransactions(user_id)
+        if t.transactionType == TransactionType.EDIT
+    ]
+    assert len(edit_transactions) == 1

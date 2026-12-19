@@ -551,3 +551,22 @@ async def test_add_snack_with_typed_percentage_fee(app_on_add_snack_screen):
         if snack.snackName == "Chips"
     )
     assert added_snack.pricePerItem == Credits("1.69")
+
+
+@pytest.mark.asyncio
+async def test_duplicate_confirm_adds_single_snack(app_on_add_snack_screen):
+    app = app_on_add_snack_screen
+    db = app.screenManager.database
+    screen = app.screenManager.current_screen
+    snack_count_before = len(db.getAllSnacks())
+
+    screen.ids.snackNameInput.setText("Chips")
+    screen.ids.snackQuantityInput.setText("10")
+    screen.ids.snackPriceInput.setText("15.00")
+    screen.ids.snackFeeInput.setText("5.00%")
+
+    screen.ids.confirmButton.dispatch("on_release")
+    screen.ids.confirmButton.dispatch("on_release")
+
+    assert app.screenManager.current == "editSnacksScreen"
+    assert len(db.getAllSnacks()) == snack_count_before + 1

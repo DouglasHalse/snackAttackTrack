@@ -19,12 +19,14 @@ class EditUserScreen(GridLayoutScreen):
         super().__init__(**kwargs)
         self.ids.header.bind(on_back_button_pressed=self.on_back_button_pressed)
         self.remove_confirmation_popup = None
+        self._confirm_in_progress = False
 
     def on_back_button_pressed(self, *args):
         self.manager.transitionToScreen("editUsersScreen", transitionDirection="right")
 
     def on_pre_enter(self, *args):
-        super().on_pre_enter(*args)
+        self._confirm_in_progress = False
+        return super().on_pre_enter(*args)
 
     def on_enter(self, *args):
         self.manager.RFIDReader.start(self.cardRead)
@@ -59,6 +61,10 @@ class EditUserScreen(GridLayoutScreen):
         self.ids.cardIdInput.setText(str(cardId))
 
     def onConfirm(self):
+        if self._confirm_in_progress:
+            logger.debug("Ignoring repeated confirm activation")
+            return
+
         newFirstName = self.ids.firstNameInput.getText()
         newLastName = self.ids.lastNameInput.getText()
         newcardId = self.ids.cardIdInput.getText()
@@ -101,6 +107,7 @@ class EditUserScreen(GridLayoutScreen):
             totalCredits=newCredits,
         )
 
+        self._confirm_in_progress = True
         if self.user_to_edit.totalCredits != newCredits:
             self.manager.database.addEditTransaction(
                 patronID=self.user_to_edit.patronId,

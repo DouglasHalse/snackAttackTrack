@@ -1,7 +1,7 @@
 # pylint: disable=protected-access
 import pytest
 
-from app_types import Credits
+from app_types import Credits, TransactionType
 from tests.helpers import assert_error_popup_message, wait_for
 
 from GuiApp.widgets.settingsManager import SettingName
@@ -700,3 +700,40 @@ async def test_virtual_keyboard_does_not_double_characters(app_with_only_users):
     # Dismiss the popup and verify the amount is transferred correctly
     vkb.dispatch("on_key_up", "enter", *[])
     assert screen.ids.creditsToAdd.text == "50.00"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_top_up_confirm_credits_once(app_on_buy_screen):
+    app = app_on_buy_screen
+    sm = app.screenManager
+    db = sm.database
+    db.addSnack("LastSnack", 1, "TestImage1", Credits("25.00"))
+    last_snack = next(s for s in db.getAllSnacks() if s.snackName == "LastSnack")
+
+    screen = sm.current_screen
+    screen.ids.cancelButton.dispatch("on_release")
+    sm.current_screen.ids.buyOption.dispatch("on_release")
+    screen = sm.current_screen
+    screen.itemClickedInInventory(snackId=last_snack.snackId)
+    screen.ids.buyButton.dispatch("on_release")
+    screen.insufficient_funds_popup.ids.topUpButton.dispatch("on_release")
+    assert sm.current == "topUpAmountScreen"
+    assert sm.current_screen.ids.creditsToAdd.text == "14.00"
+    sm.current_screen.ids.continueButton.dispatch("on_release")
+    assert sm.current == "topUpPaymentScreen"
+
+    payment_screen = sm.current_screen
+    payment_screen.ids.confirmButton.dispatch("on_release")
+    payment_screen.ids.confirmButton.dispatch("on_release")
+
+    assert sm.current == "buyScreen"
+    patron = sm.getCurrentPatron()
+    assert db.getPatronData(patron.patronId).totalCredits == Credits("25.00")
+    top_ups = [
+        t
+        for t in db.getTransactions(patron.patronId)
+        if t.transactionType == TransactionType.TOP_UP
+    ]
+    assert len(top_ups) == 1
+    assert top_ups[0].amountBeforeTransaction == Credits("11.00")
+    assert top_ups[0].amountAfterTransaction == Credits("25.00")

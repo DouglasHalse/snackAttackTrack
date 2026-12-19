@@ -28,6 +28,7 @@ class WheelOfSnacksScreen(GridLayoutScreen):
 
     def on_pre_enter(self, *args):
         super().on_pre_enter(*args)
+        self.isSpinning = False
         all_snacks = self.manager.database.getAllSnacks()
         # Order snacks by pricePerItem
         all_snacks = sorted(all_snacks, key=lambda x: x.pricePerItem, reverse=True)
@@ -217,7 +218,14 @@ class WheelOfSnacksScreen(GridLayoutScreen):
         self.manager.top_up_requestee = "wheelOfSnacksScreen"
         self.stash_selected_snacks()
 
+    def _clear_insufficient_funds_popup(self, *_args):
+        self.insufficient_funds_popup = None
+
     def onSpinButtonPressed(self, *largs):
+        # A duplicated touch fires on_release twice; ignore the second one.
+        if self.isSpinning:
+            logger.debug("Ignoring repeated spin activation")
+            return
 
         selected_snacks = self.get_selected_snacks()
 
@@ -225,6 +233,8 @@ class WheelOfSnacksScreen(GridLayoutScreen):
 
         currentPatron = self.manager.getCurrentPatron()
         if currentPatron.totalCredits < cost_to_spin:
+            if self.insufficient_funds_popup is not None:
+                return
             credits_needed = cost_to_spin - currentPatron.totalCredits
             logger.warning(
                 "Insufficient funds for gamble: patronId=%s balance=%.2f needed=%.2f",
@@ -238,6 +248,7 @@ class WheelOfSnacksScreen(GridLayoutScreen):
             self.insufficient_funds_popup.bind(
                 on_top_up_pressed=self.on_going_to_top_up_screen,
                 on_top_up_blocked=self.stash_selected_snacks,
+                on_dismiss=self._clear_insufficient_funds_popup,
             )
             self.insufficient_funds_popup.open()
             return

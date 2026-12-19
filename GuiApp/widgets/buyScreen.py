@@ -25,8 +25,10 @@ class BuyScreen(GridLayoutScreen):
         self.snackDict = {}
         self.snackStash = {}
         self._snack_data = {}
+        self._purchase_in_progress = False
         self.ids.header.bind(on_back_button_pressed=self.on_back_button_pressed)
         self.insufficient_funds_popup = None
+        self._empty_cart_popup = None
 
     def on_back_button_pressed(self, *args):
         self.manager.transitionToScreen("mainUserPage", transitionDirection="right")
@@ -65,6 +67,7 @@ class BuyScreen(GridLayoutScreen):
         return super().on_pre_leave(*args)
 
     def on_pre_enter(self, *args):
+        self._purchase_in_progress = False
         self.initInventory()
         self.updateTotalPrice()
         return super().on_pre_enter(*args)
@@ -228,10 +231,26 @@ class BuyScreen(GridLayoutScreen):
             totalPrice += snack.pricePerItem * snack.quantity
         return totalPrice
 
+    def _clear_insufficient_funds_popup(self, *_args):
+        self.insufficient_funds_popup = None
+
+    def _clear_empty_cart_popup(self, *_args):
+        self._empty_cart_popup = None
+
     def onBuy(self):
+        # A duplicated touch fires on_release twice; ignore the second one.
+        if self._purchase_in_progress:
+            logger.debug("Ignoring repeated purchase activation")
+            return
+
         if self.isShoppingCartEmpty():
-            popup = ErrorMessagePopup(errorMessage="Shopping cart is empty")
-            popup.open()
+            if self._empty_cart_popup is not None:
+                return
+            self._empty_cart_popup = ErrorMessagePopup(
+                errorMessage="Shopping cart is empty"
+            )
+            self._empty_cart_popup.bind(on_dismiss=self._clear_empty_cart_popup)
+            self._empty_cart_popup.open()
             return
 
         snacksInShoppingCart = self.getSnacksInShoppingCart()
@@ -240,6 +259,8 @@ class BuyScreen(GridLayoutScreen):
         currentPatron = self.manager.getCurrentPatron()
 
         if totalPrice > currentPatron.totalCredits:
+            if self.insufficient_funds_popup is not None:
+                return
             creditsNeeded = totalPrice - currentPatron.totalCredits
             logger.warning(
                 "Insufficient funds for purchase: patronId=%s balance=%.2f needed=%.2f shortfall=%.2f",
@@ -254,6 +275,7 @@ class BuyScreen(GridLayoutScreen):
             self.insufficient_funds_popup.bind(
                 on_top_up_pressed=self.on_going_to_top_up_screen,
                 on_top_up_blocked=self.stash_snacks_in_shopping_cart,
+                on_dismiss=self._clear_insufficient_funds_popup,
             )
             self.insufficient_funds_popup.open()
             return
@@ -262,6 +284,7 @@ class BuyScreen(GridLayoutScreen):
         # Purchase validation passed
         #
 
+        self._purchase_in_progress = True
         creditsBeforePurchase = currentPatron.totalCredits
         creditsAfterPurchase = creditsBeforePurchase - totalPrice
 
