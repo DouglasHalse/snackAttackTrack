@@ -17,9 +17,15 @@ update-pages.sh     fetch/commit/push helper with push retries
 `.github/workflows/visual-diff.yml` runs on `pull_request` (opened, synchronize,
 reopened, closed), on pushes to `main`, and daily.
 
-- **capture**: checks out the PR base and head commits, renders every screen with
+- **capture**: checks out the PR base and head commits, renders every view with
   `GuiApp/tests/test_visual_diff_capture.py` (set `VISUAL_DIFF_OUT` to a directory;
   the test is skipped in regular suite runs), then runs `compare.py`.
+  A view is either one of the 21 screens or one of 31 popups (named `Popup: …`,
+  `group: "popup"` in `capture.json`) shown over a plain backdrop so popup
+  changes stay separate from screen changes. Popups with live data or animation
+  (date/time, Wi-Fi scan, system info, credits counter, progress spinner) are
+  excluded. The Wi-Fi password popup is also captured at 480×800 portrait
+  because its title only wraps at narrower widths.
 - **publish**: pushes the result to the `gh-pages` branch under `pr/<number>/`,
   updates `prs.json`, and writes a sticky comment on the pull request linking to
   `https://<owner>.github.io/<repo>/#/pr/<number>`.
