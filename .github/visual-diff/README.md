@@ -36,7 +36,8 @@ reopened, closed), on pushes to `main`, and daily.
   archived entries are never pruned.
 
 GitHub Pages must serve branch `gh-pages` from `/`. Pull requests from forks get a
-read-only `GITHUB_TOKEN` and cannot publish.
+read-only `GITHUB_TOKEN` and cannot publish; the capture job still runs and uploads
+the visual-diff artifact, while the publish job is skipped.
 
 ## Local runs
 

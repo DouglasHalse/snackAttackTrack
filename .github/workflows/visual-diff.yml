@@ -113,7 +113,12 @@ jobs:
   publish:
     name: Publish dashboard entry
     needs: capture
-    if: github.event_name == 'pull_request' && github.event.action != 'closed' && needs.capture.outputs.ready == 'true'
+    # Fork PRs receive a read-only GITHUB_TOKEN and cannot push or comment.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action != 'closed' &&
+      needs.capture.outputs.ready == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout pull request head
