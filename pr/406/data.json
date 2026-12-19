@@ -3,8 +3,8 @@
   "title": "fix(clickable-table): :bug: Clip recycled table rows without hiding them",
   "branch": "fix/issue-311-clickable-table-scroll-leak",
   "baseSha": "0defd6870e8a6e688bef5a1ffce559ffed8188a7",
-  "headSha": "61ccbab42a6bbe6bcaa2fc10c849b119b43ac31d",
-  "generated": "2026-12-19T14:38:00Z",
+  "headSha": "0a0f58a11d33ce45cbe8881af0ea6738dc4f05f6",
+  "generated": "2026-12-19T14:44:14Z",
   "prUrl": "https://github.com/DouglasHalse/snackAttackTrack/pull/406",
   "screens": [
     {

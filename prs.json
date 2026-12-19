@@ -5,8 +5,8 @@
       "title": "fix(clickable-table): :bug: Clip recycled table rows without hiding them",
       "branch": "fix/issue-311-clickable-table-scroll-leak",
       "baseSha": "0defd6870e8a6e688bef5a1ffce559ffed8188a7",
-      "headSha": "61ccbab42a6bbe6bcaa2fc10c849b119b43ac31d",
-      "updated": "2026-12-19T14:38:00Z",
+      "headSha": "0a0f58a11d33ce45cbe8881af0ea6738dc4f05f6",
+      "updated": "2026-12-19T14:44:14Z",
       "state": "open",
       "changed": 0,
       "added": 0,
@@ -42,5 +42,5 @@
       "mergedAt": "2026-12-19T10:48:05Z"
     }
   ],
-  "generated": "2026-12-19T14:38:11Z"
+  "generated": "2026-12-19T14:44:25Z"
 }
