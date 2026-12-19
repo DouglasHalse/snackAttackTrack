@@ -314,3 +314,23 @@ async def test_entry_uses_plain_labels_for_plain_columns(app_with_nothing):
     entry.refresh_view_attrs(None, 0, data)
     assert list(reversed(entry.children)) == labels
     assert [label.text for label in labels] == ["Apple", "7", "1.05"]
+
+
+@pytest.mark.asyncio
+async def test_entry_is_visible_immediately_after_refresh(app_with_nothing):
+    table = make_kv_posted_table(["Snack name", "Quantity", "Price"])
+    entry = ClickableTableEntry()
+    data = {
+        "clickableTable": table,
+        "entryContents": ["Banana", "10", "0.42"],
+        "columnProportions": table.columnProportions,
+        "entryIdentifier": 1,
+        "selected": True,
+    }
+
+    entry.refresh_view_attrs(None, 0, data)
+    assert entry.opacity == 1
+
+    data["selected"] = False
+    entry.refresh_view_attrs(None, 0, data)
+    assert entry.opacity == 0.5
