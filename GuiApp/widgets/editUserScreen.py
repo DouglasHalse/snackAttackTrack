@@ -5,7 +5,7 @@ from app_types import UserData, Credits
 from kivy.properties import ObjectProperty
 from logger import get_logger
 from widgets.GridLayoutScreen import GridLayoutScreen
-from widgets.popups.errorMessagePopup import ErrorMessagePopup
+from widgets.popups.errorMessagePopup import ErrorMessagePopup, showCardAlreadyUsedError
 from widgets.popups.removeConfirmationPopup import RemoveConfirmationPopup
 
 
@@ -89,9 +89,7 @@ class EditUserScreen(GridLayoutScreen):
             and newcardId != ""
         ):
             patron_with_id = self.manager.database.getPatronData(existingPatronId)
-            ErrorMessagePopup(
-                errorMessage=f"Card ID is already used by {patron_with_id.firstName}"
-            ).open()
+            showCardAlreadyUsedError(patron_with_id.firstName, patron_with_id.lastName)
             self.ids.cardIdInput.setText("")
             return
 

@@ -1,11 +1,12 @@
 """Layout tests for ErrorMessagePopup across screen resolutions."""
 
-# pylint: disable=redefined-outer-name
+# pylint: disable=redefined-outer-name,protected-access
 
 import pytest
 from kivy.clock import Clock
 from kivy.core.window import Window
 
+from app_types import presentableFullName
 from backup import BackupInfo
 from tests.helpers import wait_for
 from widgets.popups.backupSelectionPopup import BackupSelectionPopup
@@ -113,6 +114,40 @@ async def test_error_popup_button_is_centered(app_with_nothing, restore_window_s
     assert button.x >= popup.x - 1
     assert button.right <= popup.right + 1
     assert popup.height <= 480
+
+    popup.dismiss(animation=False)
+    await settle()
+
+
+def rendered_label_lines(label):
+    return [
+        " ".join(word.text for word in line.words).replace("\u00a0", " ")
+        for line in label._label._cached_lines
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(800, 480), (1280, 800)])
+async def test_duplicate_card_message_keeps_full_name_on_one_line(
+    app_with_nothing, restore_window_size, size
+):
+    Window.size = size
+    await settle()
+    first, last = "User2FirstName", "User2LastName"
+
+    popup = ErrorMessagePopup(
+        errorMessage=f"Card ID is already used by {presentableFullName(first, last)}"
+    )
+    popup.open()
+    await settle()
+
+    label = popup.ids.errorMessagePopupLabel
+    assert label.texture_size[0] <= label.width + 1
+    assert label.texture_size[1] <= label.height + 1
+    lines = rendered_label_lines(label)
+    assert lines
+    assert all(last not in line or first in line for line in lines)
+    assert any(first in line and last in line for line in lines)
 
     popup.dismiss(animation=False)
     await settle()

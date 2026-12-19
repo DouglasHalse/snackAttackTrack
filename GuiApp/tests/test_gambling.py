@@ -113,7 +113,7 @@ async def test_value_percentages_keep_payback_ratio_after_spin(app_with_only_use
     await wait_frames(2)
 
     values = win_table_values(app)
-    assert screen.ids.cost_label.text == "One spin costs: 5.00 Credits"
+    assert screen.ids.cost_label.text == "One spin costs: 5.00 credits"
     assert win_table_selected(app) == same_ids
     for snack_id in same_ids:
         assert values[snack_id] == "100.00%"
@@ -125,7 +125,7 @@ async def test_value_percentages_keep_payback_ratio_after_spin(app_with_only_use
     await wait_frames(2)
 
     values = win_table_values(app)
-    assert screen.ids.cost_label.text == "One spin costs: 5.00 Credits"
+    assert screen.ids.cost_label.text == "One spin costs: 5.00 credits"
     assert win_table_selected(app) == same_ids
     for snack_id in same_ids:
         assert values[snack_id] == "100.00%"
@@ -159,7 +159,7 @@ async def test_value_percentages_track_spin_cost_after_spin(app_with_only_users)
     await wait_frames(2)
 
     values = win_table_values(app)
-    assert screen.ids.cost_label.text == "One spin costs: 7.50 Credits"
+    assert screen.ids.cost_label.text == "One spin costs: 7.50 credits"
     assert values[premium_id] == "133.33%"
     assert values[standard_id] == "66.67%"
     assert values[budget_id] == "N/A"
@@ -169,7 +169,7 @@ async def test_value_percentages_track_spin_cost_after_spin(app_with_only_users)
     await wait_frames(2)
 
     values = win_table_values(app)
-    assert screen.ids.cost_label.text == "One spin costs: 7.50 Credits"
+    assert screen.ids.cost_label.text == "One spin costs: 7.50 credits"
     assert win_table_selected(app) == [premium_id, standard_id]
     assert values[premium_id] == "133.33%"
     assert values[standard_id] == "66.67%"
@@ -182,6 +182,7 @@ async def test_gamble_option_blocked_with_fewer_than_two_snacks(app_with_only_us
     db = app.screenManager.database
     await login(app)
     screen = app.screenManager.current_screen
+    assert screen.ids.gambleOption.text == "Wheel of Snacks"
 
     for snacks_added in (0, 1):
         if snacks_added:
@@ -193,7 +194,8 @@ async def test_gamble_option_blocked_with_fewer_than_two_snacks(app_with_only_us
         )
         popup = find_popup(ErrorMessagePopup)
         assert (
-            popup.ids.errorMessagePopupLabel.text == "Need at least 2 snacks to gamble"
+            popup.ids.errorMessagePopupLabel.text
+            == "Need at least 2 snacks to spin the wheel"
         )
         assert app.screenManager.current == "mainUserPage"
         popup.dismiss(animation=False)
@@ -260,7 +262,7 @@ async def test_item_click_ignored_while_spinning(app):
     assert screen.isSpinning is True
     screen.item_clicked(snacks["Snack3"].snackId)
     assert win_table_selected(app) == selected_before
-    assert screen.ids.cost_label.text == "One spin costs: 11.00 Credits"
+    assert screen.ids.cost_label.text == "One spin costs: 11.00 credits"
 
     await wait_for_spin_to_finish(app, screen)
     assert set(win_table_selected(app)) == set(selected_before)
@@ -277,7 +279,7 @@ async def test_spin_with_two_single_unit_snacks_removes_winner_and_returns_to_ma
 
     await goto_wheel_screen(app)
     screen = app.screenManager.current_screen
-    assert screen.ids.cost_label.text == "One spin costs: 5.00 Credits"
+    assert screen.ids.cost_label.text == "One spin costs: 5.00 credits"
     screen.ids.spin_button.dispatch("on_release")
     await wait_for_spin_to_finish(app, screen)
     await wait_for_screen(app.screenManager, "mainUserPage")
@@ -344,7 +346,7 @@ async def test_spin_updates_balance_inventory_transaction_and_popup(app):
     await goto_wheel_screen(app)
     screen = app.screenManager.current_screen
     screen.item_clicked(snacks["Snack3"].snackId)
-    assert screen.ids.cost_label.text == "One spin costs: 11.00 Credits"
+    assert screen.ids.cost_label.text == "One spin costs: 11.00 credits"
 
     screen.ids.spin_button.dispatch("on_release")
     assert screen.isSpinning is True
@@ -390,7 +392,7 @@ async def test_spin_updates_balance_inventory_transaction_and_popup(app):
     assert values[snacks["Snack1"].snackId] == "90.91%"
     assert values[snacks["Snack2"].snackId] == "109.09%"
     assert values[snacks["Snack3"].snackId] == "N/A"
-    assert screen.ids.cost_label.text == "One spin costs: 11.00 Credits"
+    assert screen.ids.cost_label.text == "One spin costs: 11.00 credits"
 
 
 @pytest.mark.asyncio
@@ -611,7 +613,7 @@ async def test_wheel_top_up_detour_preserves_partial_selection(app):
         snacks["Snack2"].snackId: "88.89%",
         snacks["Snack3"].snackId: "111.11%",
     }
-    assert screen.ids.cost_label.text == "One spin costs: 13.50 Credits"
+    assert screen.ids.cost_label.text == "One spin costs: 13.50 credits"
     assert {
         snack.snackId for snack in screen.ids.wheel_widget.snacks
     } == expected_selection
@@ -663,7 +665,7 @@ async def test_wheel_selection_survives_payment_setup_round_trip(app):
     await wait_for_screen(screen_manager, "wheelOfSnacksScreen")
 
     assert set(win_table_selected(app)) == expected_selection
-    assert screen.ids.cost_label.text == "One spin costs: 13.50 Credits"
+    assert screen.ids.cost_label.text == "One spin costs: 13.50 credits"
     assert {
         snack.snackId for snack in screen.ids.wheel_widget.snacks
     } == expected_selection
@@ -693,13 +695,13 @@ async def test_gamble_statistics_labels_reflect_spin(app):
     await wait_for_screen(app.screenManager, "storeStatsScreen")
 
     store_screen = app.screenManager.current_screen
-    assert store_screen.ids.gambling_stats.stat_value_1 == f"{wager:.2f} Credits"
+    assert store_screen.ids.gambling_stats.stat_value_1 == f"{wager:.2f} credits"
     assert (
         store_screen.ids.gambling_stats.stat_value_2
-        == f"{item.pricePerItem:.2f} Credits"
+        == f"{item.pricePerItem:.2f} credits"
     )
-    assert store_screen.ids.sold_stats.stat_value_1 == "0 Snacks"
-    assert store_screen.ids.sold_stats.stat_value_2 == "0.00 Credits"
+    assert store_screen.ids.sold_stats.stat_value_1 == "0 snacks"
+    assert store_screen.ids.sold_stats.stat_value_2 == "0.00 credits"
 
     store_screen.ids.header.ids.backButton.dispatch("on_release")
     await wait_for_screen(app.screenManager, "adminScreen")

@@ -112,8 +112,9 @@
                 text: "Test touch"
                 on_release: root.test_touch()
             OrientationActionButton:
-                text: "Cancel"
-                on_release: root.cancel()
+                id: closeButton
+                text: "Close"
+                on_release: root.close()
 
 <TouchTestArea>:
     canvas:

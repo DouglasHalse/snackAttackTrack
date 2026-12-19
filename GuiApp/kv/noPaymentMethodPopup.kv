@@ -20,7 +20,7 @@
             halign: 'center'
             valign: 'middle'
             bold: True            
-            text: 'Payment Method Not Configured'
+            text: 'Payment method not configured'
         Label:
             font_size: self.width / 26
             text_size: self.size
@@ -32,16 +32,16 @@
             size_hint: (1, None)
             height: self.minimum_height
             OrangeButton:
-                id: cancelButton
-                text: "Cancel"
+                id: closeButton
+                text: "Close"
                 width: self.parent.width / 2.5
                 height: self.width / 4
                 text_size: self.height / 2
-                on_release: root.on_cancel()
+                on_release: root.on_close()
             Widget: # Horizontal Spacer
             GreenButton:
                 id: setPaymentMethodButton
-                text: "Set Up Payment"
+                text: "Set up payment"
                 width: self.parent.width / 2.5
                 height: self.width / 4
                 text_size: self.height / 2

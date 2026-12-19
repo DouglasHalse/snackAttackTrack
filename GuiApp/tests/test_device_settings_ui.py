@@ -302,6 +302,25 @@ def test_orientation_picker_disables_touch_test_without_touch(kivy_app):
 
 
 @pytest.mark.asyncio
+async def test_orientation_picker_close_button_dismisses(kivy_app):
+    selected = []
+    popup = OrientationPickerPopup(current=180, on_select=selected.append)
+    popup.open()
+    await wait_for(lambda: popup in Window.children, message="picker did not open")
+    try:
+        assert popup.ids.closeButton.text == "Close"
+        popup.ids.closeButton.dispatch("on_release")
+        await wait_for(
+            lambda: popup not in Window.children,
+            message="orientation picker did not close",
+        )
+        assert not selected
+    finally:
+        if popup in Window.children:
+            popup.dismiss(animation=False, force=True)
+
+
+@pytest.mark.asyncio
 async def test_touch_test_popup_completes_and_reports(kivy_app):
     results = []
     popup = TouchTestPopup(

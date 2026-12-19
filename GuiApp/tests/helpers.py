@@ -117,6 +117,19 @@ def find_popup(popup_class):
     )
 
 
+async def assert_error_popup_message(expected_message):
+    """Wait for an ``ErrorMessagePopup``, assert its message, then dismiss it."""
+    from widgets.popups.errorMessagePopup import ErrorMessagePopup
+
+    await wait_for(
+        lambda: find_popup(ErrorMessagePopup) is not None,
+        message="error popup did not open",
+    )
+    popup = find_popup(ErrorMessagePopup)
+    assert popup.ids.errorMessagePopupLabel.text == expected_message
+    popup.dismiss(animation=False)
+
+
 async def wait_for_screen(screen_manager, name, timeout=5.0):
     """Wait until the screen manager shows ``name`` with no active transition."""
 

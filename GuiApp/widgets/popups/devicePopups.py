@@ -918,6 +918,7 @@ class DeviceTextInputPopup(ModalView):
         title: str = "Enter text",
         value: str = "",
         hint_text: str = "",
+        submit_text: str = "Done",
         on_submit: Optional[Callable[[str], None]] = None,
         on_cancel: Optional[Callable[[], None]] = None,
         **kwargs,
@@ -927,6 +928,7 @@ class DeviceTextInputPopup(ModalView):
         self._on_cancel = on_cancel
         self._caps = False
         self.ids.titleLabel.text = title
+        self.ids.submitButton.text = submit_text
         self.ids.textInput.hint_text = hint_text
         self.ids.textInput.text = value
         self.ids.virtualKeyboard.bind(on_key_up=self._on_key_up)
@@ -1018,9 +1020,10 @@ class TimezonePickerPopup(ModalView):
 
     def open_search(self):
         self._searchPopup = self._searchPopupFactory(
-            title="Search timezone",
+            title="Search city or region",
             value=self._query,
             hint_text="City or region",
+            submit_text="Search",
             on_submit=self.set_query,
             on_cancel=lambda: None,
         )

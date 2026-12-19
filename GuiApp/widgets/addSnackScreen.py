@@ -86,16 +86,16 @@ class AddSnackScreen(GridLayoutScreen):
     def onConfirm(self, *largs):  # pylint: disable=too-many-return-statements
         snackName = self.ids.snackNameInput.getText()
         if snackName == "":
-            ErrorMessagePopup(errorMessage="Snack Name cannot be empty").open()
+            ErrorMessagePopup(errorMessage="Snack name cannot be empty").open()
             return
 
         try:
             quantity = int(self.ids.snackQuantityInput.getText())
         except ValueError:
-            ErrorMessagePopup(errorMessage="Quantity must be a number").open()
+            ErrorMessagePopup(errorMessage="Quantity must be a valid number").open()
             return
-        if quantity == 0 or quantity < 0:
-            ErrorMessagePopup(errorMessage="Quantity cannot be 0 or negative").open()
+        if quantity <= 0:
+            ErrorMessagePopup(errorMessage="Quantity must be greater than 0").open()
             return
 
         try:
@@ -103,8 +103,11 @@ class AddSnackScreen(GridLayoutScreen):
         except decimal.InvalidOperation:
             ErrorMessagePopup(errorMessage="Price must be a valid number").open()
             return
-        if totalPrice == Credits("0.00") or totalPrice < Credits("0.00"):
-            ErrorMessagePopup(errorMessage="Price cannot be 0 or negative").open()
+        if totalPrice < Credits("0.00"):
+            ErrorMessagePopup(errorMessage="Price cannot be negative").open()
+            return
+        if totalPrice == Credits("0.00"):
+            ErrorMessagePopup(errorMessage="Price cannot be 0").open()
             return
 
         try:
@@ -112,7 +115,7 @@ class AddSnackScreen(GridLayoutScreen):
         except ValueError:
             purchaseFee = None
         if purchaseFee is None or not math.isfinite(purchaseFee):
-            ErrorMessagePopup(errorMessage="Fee must be a number").open()
+            ErrorMessagePopup(errorMessage="Fee must be a valid number").open()
             return
         if purchaseFee < 0:
             ErrorMessagePopup(errorMessage="Fee cannot be negative").open()

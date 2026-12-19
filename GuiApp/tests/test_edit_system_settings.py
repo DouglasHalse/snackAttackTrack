@@ -184,7 +184,7 @@ async def test_float_setting_row_focus_opens_text_input_popup(app):
     popup = await wait_for_popup(TextInputPopup)
 
     assert popup.originalTextInputWidget is row.ids.textInput
-    assert popup.ids["textInput"].header_text == "Edit Auto Logout On Idle Time"
+    assert popup.ids["textInput"].header_text == "Edit Auto logout on idle time"
     assert popup.ids["textInput"].hint_text == "Setting value"
     assert popup.input_filter == "float"
 
@@ -211,7 +211,7 @@ async def test_purchase_fee_row_popup_edits_percentage(app):
     popup = await wait_for_popup(TextInputPopup)
 
     assert popup.input_filter == "percentage"
-    assert popup.ids["textInput"].header_text == "Edit Purchase Fee"
+    assert popup.ids["textInput"].header_text == "Edit Purchase fee"
     assert popup.ids["textInput"].hint_text == "Setting value"
     vkb = popup.ids.virtualKeyboard
     assert vkb.layout == "keyboards/numericKeyboardLayout.json"
@@ -317,7 +317,7 @@ async def test_string_setting_row_focus_opens_text_input_popup(app):
     popup = await wait_for_popup(TextInputPopup)
 
     assert popup.originalTextInputWidget is row.ids.textInput
-    assert popup.ids["textInput"].header_text == "Edit Payment Swish Number"
+    assert popup.ids["textInput"].header_text == "Edit Payment Swish number"
     assert popup.ids["textInput"].hint_text == "Enter number"
     assert popup.input_filter == "int"
 

@@ -29,7 +29,7 @@ class AddedSnackPricePopup(ModalView):
             price = None
 
         if price is None or not price.is_finite():
-            ErrorMessagePopup(errorMessage="Price must be a number").open()
+            ErrorMessagePopup(errorMessage="Price must be a valid number").open()
             return
 
         if price < 0:

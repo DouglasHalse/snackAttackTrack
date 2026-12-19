@@ -71,15 +71,15 @@ class TopUpAmountScreen(GridLayoutScreen):
         try:
             creditsToAdd = Credits(self.ids.creditsToAdd.text)
         except InvalidOperation:
-            ErrorMessagePopup(errorMessage="Credits must be a number").open()
+            ErrorMessagePopup(errorMessage="Credits must be a valid number").open()
             return
 
         if creditsToAdd < Credits("0.00"):
-            ErrorMessagePopup(errorMessage="Cannot add negative amount").open()
+            ErrorMessagePopup(errorMessage="Credits cannot be negative").open()
             return
 
         if creditsToAdd < Credits("1.00"):
-            ErrorMessagePopup(errorMessage="Minimum amount is 1.0 Credits").open()
+            ErrorMessagePopup(errorMessage="Minimum amount is 1.00 credits").open()
             return
 
         logger.info(

@@ -1128,8 +1128,9 @@ def test_timezone_picker_search_uses_keyboard_popup(kivy_app):
     )
     try:
         popup.open_search()
-        assert created[0]["title"] == "Search timezone"
+        assert created[0]["title"] == "Search city or region"
         assert created[0]["hint_text"] == "City or region"
+        assert created[0]["submit_text"] == "Search"
         created[0]["on_submit"]("new york")
         assert popup.ids.searchButton.text == "Search: new york"
         assert [b.text for b in popup.ids.zoneGrid.children] == ["America/New York"]
@@ -1161,6 +1162,7 @@ async def test_timezone_picker_search_keyboard_roundtrip(kivy_app):
             for child in Window.children
             if child.__class__.__name__ == "DeviceTextInputPopup"
         )
+        assert search_popup.ids.submitButton.text == "Search"
         search_popup.ids.textInput.text = "london"
         search_popup.submit()
         await wait_for(lambda: search_popup not in Window.children)

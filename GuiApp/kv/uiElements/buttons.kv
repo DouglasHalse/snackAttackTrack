@@ -60,7 +60,7 @@
         id: text
         text: root.text if hasattr(root, 'text') else 'OPTION'
         bold: True
-        font_size: self.width/8
+        font_size: root.fitted_font_size if root.fitted_font_size else self.width / 8
         size_hint_y: 0.2
     Widget: # Horizontal Spacer
         size_hint_y: 0.1
