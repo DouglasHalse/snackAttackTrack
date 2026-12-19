@@ -6,6 +6,13 @@
     text: "UNDEFINED"
     color: 'white'
     StencilView:
+        # Leave the stencil state on the "use" op: Kivy's FBO stencil restore
+        # (recycled row BoxShadow) only re-enables the stencil test for "use",
+        # so the stale "pop" state left by this StencilView lets the row leak
+        # outside the table viewport. Matches the pop's GL state only inside
+        # an enclosing stencil clip, which every current use is.
+        canvas.after:
+            StencilUse
         Label:
             id: label
             text: root.text
