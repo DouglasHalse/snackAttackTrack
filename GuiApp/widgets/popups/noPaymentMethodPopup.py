@@ -2,21 +2,21 @@ from kivy.uix.modalview import ModalView
 
 
 class NoPaymentMethodPopup(ModalView):
-    __events__ = ("on_cancel_pressed", "on_set_up_payment_pressed")
+    __events__ = ("on_close_pressed", "on_set_up_payment_pressed")
 
     def __init__(self, screen_manager, **kwargs):
         super().__init__(**kwargs)
         self.screen_manager = screen_manager
 
-    def on_cancel_pressed(self):
+    def on_close_pressed(self):
         pass
 
     def on_set_up_payment_pressed(self):
         pass
 
-    def on_cancel(self):
+    def on_close(self):
         self.dismiss()
-        self.dispatch("on_cancel_pressed")
+        self.dispatch("on_close_pressed")
 
     def on_set_up_payment(self):
         return_screen = self.screen_manager.current

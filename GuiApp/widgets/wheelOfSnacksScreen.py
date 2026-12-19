@@ -118,7 +118,7 @@ class WheelOfSnacksScreen(GridLayoutScreen):
             return
         average_cost = self.caluclate_cost_to_spin(selected_snacks)
 
-        self.ids.cost_label.text = f"One spin costs: {average_cost:.2f} Credits"
+        self.ids.cost_label.text = f"One spin costs: {average_cost:.2f} credits"
 
     def update_wheel_snacks(self):
         selected_snacks = self.get_selected_snacks()

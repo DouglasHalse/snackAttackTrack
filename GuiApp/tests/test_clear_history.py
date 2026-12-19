@@ -246,8 +246,8 @@ async def test_store_statistics_reflect_added_snacks_before_and_after_clear(app)
     app.screenManager.current_screen.ids.storeStatsOption.dispatch("on_release")
     await wait_for_screen(app.screenManager, "storeStatsScreen")
     store_screen = app.screenManager.current_screen
-    assert store_screen.ids.added_stats.stat_value_1 == "8 Snacks"
-    assert store_screen.ids.added_stats.stat_value_2 == "11.00 Credits"
+    assert store_screen.ids.added_stats.stat_value_1 == "8 snacks"
+    assert store_screen.ids.added_stats.stat_value_2 == "11.00 credits"
 
     store_screen.ids.header.ids.backButton.dispatch("on_release")
     await wait_for_screen(app.screenManager, "adminScreen")
@@ -261,8 +261,8 @@ async def test_store_statistics_reflect_added_snacks_before_and_after_clear(app)
     app.screenManager.current_screen.ids.storeStatsOption.dispatch("on_release")
     await wait_for_screen(app.screenManager, "storeStatsScreen")
     store_screen = app.screenManager.current_screen
-    assert store_screen.ids.added_stats.stat_value_1 == "0 Snacks"
-    assert store_screen.ids.added_stats.stat_value_2 == "0.00 Credits"
+    assert store_screen.ids.added_stats.stat_value_1 == "0 snacks"
+    assert store_screen.ids.added_stats.stat_value_2 == "0.00 credits"
 
 
 @pytest.fixture

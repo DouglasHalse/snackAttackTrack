@@ -145,7 +145,7 @@ class OrientationPickerPopup(ModalView):
         if self._on_touch_test is not None:
             self._on_touch_test()
 
-    def cancel(self):
+    def close(self):
         self.dismiss()
 
 

@@ -44,6 +44,11 @@ def transactionTypeToPresentableString(transactionType: TransactionType) -> str:
     return "Unknown"
 
 
+def presentableFullName(firstName: str, lastName: str) -> str:
+    """Join a name for UI text without letting wrapping split it."""
+    return f"{firstName}\u00a0{lastName}"
+
+
 TWODECIMALS = Decimal("0.00")
 
 

@@ -106,14 +106,14 @@ async def test_admin_log_option_opens_log_screen_with_existing_logs(app, fake_lo
         "alpha line\nbeta line\n", encoding="utf-8"
     )
     admin_screen = await open_admin_screen(app)
-    assert admin_screen.ids.logOption.text == "Logs"
+    assert admin_screen.ids.logOption.text == "Application logs"
 
     admin_screen.ids.logOption.dispatch("on_release")
     await wait_for_screen(app.screenManager, "logScreen")
 
     screen = app.screenManager.current_screen
     assert isinstance(screen, LogScreen)
-    assert screen.ids.header.page_name == "Application Logs"
+    assert screen.ids.header.page_name == "Application logs"
     assert screen.ids.logRecycleView.data == log_lines(
         "===== snackattack.log =====",
         "alpha line",

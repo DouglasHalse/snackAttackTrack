@@ -1,8 +1,7 @@
 import pytest
 
-from app_types import Credits
-from tests.helpers import find_popup, wait_for
-from widgets.popups.errorMessagePopup import ErrorMessagePopup
+from app_types import Credits, presentableFullName
+from tests.helpers import assert_error_popup_message
 
 
 @pytest.mark.asyncio
@@ -405,13 +404,7 @@ async def test_edit_user_nan_credits_rejected(app_with_only_users):
 
     edit_screen.onConfirm()
 
-    await wait_for(
-        lambda: find_popup(ErrorMessagePopup) is not None,
-        message="error popup did not open",
-    )
-    popup = find_popup(ErrorMessagePopup)
-    assert popup.ids.errorMessagePopupLabel.text == "Credits must be a valid number"
-    popup.dismiss(animation=False)
+    await assert_error_popup_message("Credits must be a valid number")
 
     assert app.screenManager.current == "editUserScreen"
     user_after = app.screenManager.database.getPatronData(user_id)
@@ -453,6 +446,10 @@ async def test_edit_user_duplicate_card_id_rejected(app_with_only_users):
 
     # Try to confirm
     edit_screen.onConfirm()
+
+    await assert_error_popup_message(
+        f"Card ID is already used by {presentableFullName(user2.firstName, user2.lastName)}"
+    )
 
     # Should stay on edit user screen (validation failed)
     assert app.screenManager.current == "editUserScreen"

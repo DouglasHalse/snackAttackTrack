@@ -1,6 +1,6 @@
 import pytest
 
-from tests.helpers import wait_for_screen
+from tests.helpers import assert_error_popup_message, wait_for_screen
 
 
 @pytest.mark.asyncio
@@ -36,6 +36,8 @@ async def test_create_user_blank_first_and_last_name(app_with_nothing):
     assert app_with_nothing.screenManager.current == "createUserScreen"
     app_with_nothing.screenManager.current_screen.registerUser()
 
+    await assert_error_popup_message("First name cannot be empty")
+
     assert app_with_nothing.screenManager.current == "createUserScreen"
 
     assert (
@@ -60,6 +62,8 @@ async def test_create_user_blank_first_name(app_with_nothing):
     assert app_with_nothing.screenManager.current == "createUserScreen"
     app_with_nothing.screenManager.current_screen.ids.lastNameInput.setText("LastName")
     app_with_nothing.screenManager.current_screen.registerUser()
+
+    await assert_error_popup_message("First name cannot be empty")
 
     assert app_with_nothing.screenManager.current == "createUserScreen"
 
@@ -88,6 +92,8 @@ async def test_create_user_blank_last_name(app_with_nothing):
         "FirstName"
     )
     app_with_nothing.screenManager.current_screen.registerUser()
+
+    await assert_error_popup_message("Last name cannot be empty")
 
     assert app_with_nothing.screenManager.current == "createUserScreen"
 

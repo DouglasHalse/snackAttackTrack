@@ -16,9 +16,9 @@ class StoreStatisticsScreen(GridLayoutScreen):
         value_of_snacks_added = self.manager.database.get_value_of_added_snacks()
 
         self.ids.added_stats.stat_value_1 = (
-            f"{self.manager.database.get_total_snacks_added()} Snacks"
+            f"{self.manager.database.get_total_snacks_added()} snacks"
         )
-        self.ids.added_stats.stat_value_2 = f"{value_of_snacks_added:.2f} Credits"
+        self.ids.added_stats.stat_value_2 = f"{value_of_snacks_added:.2f} credits"
 
         snacks_in_inventory = self.manager.database.getAllSnacks()
         number_of_snacks_in_inventory = sum(
@@ -29,10 +29,10 @@ class StoreStatisticsScreen(GridLayoutScreen):
         )
 
         self.ids.inventory_stats.stat_value_1 = (
-            f"{number_of_snacks_in_inventory} Snacks"
+            f"{number_of_snacks_in_inventory} snacks"
         )
         self.ids.inventory_stats.stat_value_2 = (
-            f"{value_of_snacks_in_inventory:.2f} Credits"
+            f"{value_of_snacks_in_inventory:.2f} credits"
         )
 
         number_of_sold_snacks = 0
@@ -58,21 +58,21 @@ class StoreStatisticsScreen(GridLayoutScreen):
                         - transaction.amountAfterTransaction
                     )
 
-        self.ids.sold_stats.stat_value_1 = f"{number_of_sold_snacks} Snacks"
-        self.ids.sold_stats.stat_value_2 = f"{store_revenue:.2f} Credits"
+        self.ids.sold_stats.stat_value_1 = f"{number_of_sold_snacks} snacks"
+        self.ids.sold_stats.stat_value_2 = f"{store_revenue:.2f} credits"
 
         self.ids.lost_stats.stat_value_1 = (
-            f"{self.manager.database.get_total_snacks_lost()} Snacks"
+            f"{self.manager.database.get_total_snacks_lost()} snacks"
         )
         self.ids.lost_stats.stat_value_2 = (
-            f"{self.manager.database.get_value_of_lost_snacks():.2f} Credits"
+            f"{self.manager.database.get_value_of_lost_snacks():.2f} credits"
         )
 
-        self.ids.gambling_stats.stat_value_1 = f"{gambling_revenue:.2f} Credits"
-        self.ids.gambling_stats.stat_value_2 = f"{gambling_returns:.2f} Credits"
+        self.ids.gambling_stats.stat_value_1 = f"{gambling_revenue:.2f} credits"
+        self.ids.gambling_stats.stat_value_2 = f"{gambling_returns:.2f} credits"
 
         self.ids.profit_stat.stat_value = (
-            f"{(store_revenue + gambling_revenue)-value_of_snacks_added:.2f} Credits"
+            f"{(store_revenue + gambling_revenue)-value_of_snacks_added:.2f} credits"
         )
 
         return super().on_pre_enter(*args)

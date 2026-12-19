@@ -524,8 +524,8 @@ async def test_store_lost_stats(app):
 
     assert app.screenManager.current == "storeStatsScreen"
 
-    # Verify lost stats are displayed (we can't directly test the UI values,
-    # but we can verify the database methods exist and return data)
+    # Verify the removed-stats tile label and the underlying database values
+    assert app.screenManager.current_screen.ids.lost_stats.stat_name == "Removed"
     lost_snack_count = app.screenManager.database.get_total_snacks_lost()
     lost_snack_value = app.screenManager.database.get_value_of_lost_snacks()
 

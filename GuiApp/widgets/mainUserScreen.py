@@ -41,7 +41,9 @@ class MainUserScreen(GridLayoutScreen):
     def onGambleButtonPressed(self, _):
         numberOfSnacks = len(self.manager.database.getAllSnacks())
         if numberOfSnacks < 2:
-            ErrorMessagePopup(errorMessage="Need at least 2 snacks to gamble").open()
+            ErrorMessagePopup(
+                errorMessage="Need at least 2 snacks to spin the wheel"
+            ).open()
             return
         self.manager.transitionToScreen("wheelOfSnacksScreen")
 

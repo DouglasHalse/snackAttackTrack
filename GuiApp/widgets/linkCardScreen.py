@@ -1,6 +1,6 @@
 from kivy.uix.screenmanager import Screen
 from widgets.popups.linkCardConfirmationPopup import LinkCardConfirmationPopup
-from widgets.popups.errorMessagePopup import ErrorMessagePopup
+from widgets.popups.errorMessagePopup import showCardAlreadyUsedError
 
 
 class LinkCardScreen(Screen):
@@ -45,9 +45,12 @@ class LinkCardScreen(Screen):
                 linked_patron_id is not None
                 and linked_patron_id != selectedPatron.patronId
             ):
-                ErrorMessagePopup(
-                    errorMessage="Card ID already linked to another user."
-                ).open()
+                linked_patron = self.manager.database.getPatronData(
+                    patronID=linked_patron_id
+                )
+                showCardAlreadyUsedError(
+                    linked_patron.firstName, linked_patron.lastName
+                )
                 return
 
             selectedPatron.employeeID = self.card_id_to_link

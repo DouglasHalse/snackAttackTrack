@@ -48,8 +48,8 @@ async def test_added_snack_price_popup_cancel_dispatches_canceled_and_dismisses(
 @pytest.mark.parametrize(
     ("price_text", "expected_message"),
     [
-        ("abc", "Price must be a number"),
-        ("NaN", "Price must be a number"),
+        ("abc", "Price must be a valid number"),
+        ("NaN", "Price must be a valid number"),
         ("-1.00", "Price cannot be negative"),
         ("0", "Price cannot be 0"),
     ],

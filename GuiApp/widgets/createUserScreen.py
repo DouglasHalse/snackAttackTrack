@@ -1,6 +1,6 @@
 from kivy.uix.screenmanager import Screen
 from logger import get_logger
-from widgets.popups.errorMessagePopup import ErrorMessagePopup
+from widgets.popups.errorMessagePopup import ErrorMessagePopup, showCardAlreadyUsedError
 
 
 logger = get_logger(__name__)
@@ -19,19 +19,19 @@ class CreateUserScreen(Screen):
         cardId = self.ids.cardIdInput.getText()
 
         if firstName == "":
-            ErrorMessagePopup(errorMessage="First Name cannot be empty").open()
+            ErrorMessagePopup(errorMessage="First name cannot be empty").open()
             return
 
         if lastName == "":
-            ErrorMessagePopup(errorMessage="Last Name cannot be empty").open()
+            ErrorMessagePopup(errorMessage="Last name cannot be empty").open()
             return
 
         existingPatronId = self.manager.database.getPatronIdByCardId(cardId)
         if existingPatronId and cardId != "":
             patronWithTheId = self.manager.database.getPatronData(existingPatronId)
-            ErrorMessagePopup(
-                errorMessage=f"Card ID is already used by {patronWithTheId.firstName}"
-            ).open()
+            showCardAlreadyUsedError(
+                patronWithTheId.firstName, patronWithTheId.lastName
+            )
             self.ids.cardIdInput.setText("")
             return
 

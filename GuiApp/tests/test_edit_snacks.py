@@ -3,8 +3,7 @@ import logging
 import pytest
 
 from app_types import Credits
-from tests.helpers import find_popup, wait_for
-from widgets.popups.errorMessagePopup import ErrorMessagePopup
+from tests.helpers import assert_error_popup_message
 
 from GuiApp.widgets.editSnacksScreen import EditSnacksScreen
 
@@ -192,6 +191,8 @@ async def test_edit_snack_change_to_empty_name_rejected(app_on_edit_snack_screen
     edit_snack_screen.ids.snackNameInput.setText("")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
 
+    await assert_error_popup_message("Snack name cannot be empty")
+
     snack_names_after = [
         entry.snackName
         for entry in app_on_edit_snack_screen.screenManager.database.getAllSnacks()
@@ -216,6 +217,8 @@ async def test_edit_snack_change_to_zero_quantity_rejected(app_on_edit_snack_scr
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.snackQuantityInput.setText("0")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
+
+    await assert_error_popup_message("Quantity must be greater than 0")
 
     snack_quantities_after = [
         entry.quantity
@@ -244,6 +247,8 @@ async def test_edit_snack_change_to_negative_quantity_rejected(
     edit_snack_screen.ids.snackQuantityInput.setText("-1")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
 
+    await assert_error_popup_message("Quantity must be greater than 0")
+
     snack_quantities_after = [
         entry.quantity
         for entry in app_on_edit_snack_screen.screenManager.database.getAllSnacks()
@@ -268,6 +273,8 @@ async def test_edit_snack_change_to_empty_quantity_rejected(app_on_edit_snack_sc
     edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
     edit_snack_screen.ids.snackQuantityInput.setText("")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
+
+    await assert_error_popup_message("Quantity must be a valid number")
 
     snack_quantities_after = [
         entry.quantity
@@ -296,6 +303,8 @@ async def test_edit_snack_change_to_empty_price_rejected(
     edit_snack_screen.ids.snackPriceInput.setText("")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
 
+    await assert_error_popup_message("Price must be a valid number")
+
     snack_prices_after = [
         entry.pricePerItem
         for entry in app_on_edit_snack_screen.screenManager.database.getAllSnacks()
@@ -323,6 +332,8 @@ async def test_edit_snack_change_to_negative_price_rejected(
     edit_snack_screen.ids.snackPriceInput.setText("-2.44")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
 
+    await assert_error_popup_message("Price cannot be negative")
+
     snack_prices_after = [
         entry.pricePerItem
         for entry in app_on_edit_snack_screen.screenManager.database.getAllSnacks()
@@ -332,6 +343,26 @@ async def test_edit_snack_change_to_negative_price_rejected(
 
     # Should navigate back to edit snacks screen
     assert app_on_edit_snack_screen.screenManager.current == "editSnackScreen"
+
+
+@pytest.mark.asyncio
+async def test_edit_snack_change_to_zero_price_rejected(
+    app_on_edit_snack_screen,
+):
+    """Test that changing snack price to zero is rejected and does not update database"""
+
+    edit_snack_screen = app_on_edit_snack_screen.screenManager.current_screen
+    snack_id = edit_snack_screen.snack_to_edit.snackId
+    old_price = edit_snack_screen.snack_to_edit.pricePerItem
+
+    edit_snack_screen.ids.snackPriceInput.setText("0.00")
+    edit_snack_screen.ids.confirmButton.dispatch("on_release")
+
+    await assert_error_popup_message("Price cannot be 0")
+
+    assert app_on_edit_snack_screen.screenManager.current == "editSnackScreen"
+    snack_after = app_on_edit_snack_screen.screenManager.database.getSnack(snack_id)
+    assert snack_after.pricePerItem == old_price
 
 
 @pytest.mark.asyncio
@@ -347,13 +378,7 @@ async def test_edit_snack_change_to_nan_price_rejected(
     edit_snack_screen.ids.snackPriceInput.setText("NaN")
     edit_snack_screen.ids.confirmButton.dispatch("on_release")
 
-    await wait_for(
-        lambda: find_popup(ErrorMessagePopup) is not None,
-        message="error popup did not open",
-    )
-    popup = find_popup(ErrorMessagePopup)
-    assert popup.ids.errorMessagePopupLabel.text == "Price must be a number"
-    popup.dismiss(animation=False)
+    await assert_error_popup_message("Price must be a valid number")
 
     assert app_on_edit_snack_screen.screenManager.current == "editSnackScreen"
     snack_after = app_on_edit_snack_screen.screenManager.database.getSnack(snack_id)

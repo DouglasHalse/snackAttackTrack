@@ -43,8 +43,30 @@ class PaymentMethodType(Enum):
         return cls.SWISH
 
 
+SETTING_DISPLAY_NAMES = {
+    "spill_factor": "Spill factor",
+    "auto_logout_on_idle_enable": "Enable auto logout on idle",
+    "auto_logout_on_idle_time": "Auto logout on idle time",
+    "auto_logout_after_purchase": "Auto logout after purchase",
+    "purchase_fee": "Purchase fee",
+    "payment_method": "Payment method",
+    "payment_swish_number": "Payment Swish number",
+    "go_to_splash_screen_on_idle_enable": "Go to splash screen on idle",
+    "go_to_splash_screen_on_idle_time": "Go to splash screen on idle time",
+    "order_inventory_by_most_purchased": "Order inventory by most purchased",
+    "enable_gambling": "Enable gambling",
+    "exciting_gambling": "Exciting gambling",
+    "log_level": "Log level",
+    "debug_auto_logout_timer": "Debug auto logout timer",
+}
+
+
 def get_presentable_setting_name(settingName: SettingName):
-    return settingName.value.replace("_", " ").title()
+    # Keyed by value: tests import this module under two package roots, so enum
+    # member identity is not stable across imports.
+    return SETTING_DISPLAY_NAMES.get(
+        settingName.value, settingName.value.replace("_", " ").capitalize()
+    )
 
 
 class SettingDataType(Enum):

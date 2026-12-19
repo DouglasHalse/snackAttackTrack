@@ -53,28 +53,28 @@ class EditSnackScreen(GridLayoutScreen):
     def onConfirm(self):
         newSnackName = self.ids["snackNameInput"].getText()
         if newSnackName == "":
-            ErrorMessagePopup(errorMessage="Snack Name cannot be empty").open()
+            ErrorMessagePopup(errorMessage="Snack name cannot be empty").open()
             return
 
         try:
             newSnackQuantity = int(self.ids["snackQuantityInput"].getText())
         except ValueError:
-            ErrorMessagePopup(errorMessage="Quantity must be a number").open()
+            ErrorMessagePopup(errorMessage="Quantity must be a valid number").open()
             return
-        if newSnackQuantity == 0:
-            ErrorMessagePopup(errorMessage="Quantity cannot be 0").open()
-            return
-        if newSnackQuantity < 0:
-            ErrorMessagePopup(errorMessage="Quantity cannot be negative").open()
+        if newSnackQuantity <= 0:
+            ErrorMessagePopup(errorMessage="Quantity must be greater than 0").open()
             return
 
         try:
             newSnackPrice = Credits(self.ids["snackPriceInput"].getText())
         except InvalidOperation:
-            ErrorMessagePopup(errorMessage="Price must be a number").open()
+            ErrorMessagePopup(errorMessage="Price must be a valid number").open()
             return
         if newSnackPrice < 0:
             ErrorMessagePopup(errorMessage="Price cannot be negative").open()
+            return
+        if newSnackPrice == Credits("0.00"):
+            ErrorMessagePopup(errorMessage="Price cannot be 0").open()
             return
 
         if newSnackQuantity < self.snack_to_edit.quantity:

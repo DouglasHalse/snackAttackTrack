@@ -4,7 +4,7 @@
 import pytest
 from kivy.core.window import Window
 
-from app_types import Credits, UserData
+from app_types import Credits, UserData, presentableFullName
 from tests.helpers import wait_for, wait_for_screen
 from widgets.popups.createUserOrLinkCardPopup import CreateUserOrLinkCardPopup
 from widgets.popups.errorMessagePopup import ErrorMessagePopup
@@ -199,9 +199,10 @@ async def test_confirm_duplicate_card_shows_error_and_does_not_overwrite(
     )
 
     error_popup = find_popup(ErrorMessagePopup)
+    linked_patron = db.getPatronData(user2_id)
     assert (
         error_popup.ids.errorMessagePopupLabel.text
-        == "Card ID already linked to another user."
+        == f"Card ID is already used by {presentableFullName(linked_patron.firstName, linked_patron.lastName)}"
     )
     assert db.getPatronData(user1_id).employeeID == "987654321"
     assert db.getPatronData(user2_id).employeeID == "123456789"

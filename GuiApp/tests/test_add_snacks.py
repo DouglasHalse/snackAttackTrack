@@ -1,8 +1,7 @@
 import pytest
 
 from app_types import Credits
-from tests.helpers import find_popup, wait_for
-from widgets.popups.errorMessagePopup import ErrorMessagePopup
+from tests.helpers import assert_error_popup_message
 
 
 @pytest.mark.asyncio
@@ -98,6 +97,8 @@ async def test_try_add_empty_name(app_on_add_snack_screen):
         "on_release"
     )
 
+    await assert_error_popup_message("Snack name cannot be empty")
+
     assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
 
     snack_ids_after_adding = [
@@ -133,6 +134,8 @@ async def test_try_add_zero_price(app_on_add_snack_screen):
         "on_release"
     )
 
+    await assert_error_popup_message("Price cannot be 0")
+
     assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
 
     snack_ids_after_adding = [
@@ -167,6 +170,8 @@ async def test_try_add_negative_price(app_on_add_snack_screen):
     app_on_add_snack_screen.screenManager.current_screen.ids.confirmButton.dispatch(
         "on_release"
     )
+
+    await assert_error_popup_message("Price cannot be negative")
 
     assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
 
@@ -238,6 +243,8 @@ async def test_try_add_zero_quantity(app_on_add_snack_screen):
         "on_release"
     )
 
+    await assert_error_popup_message("Quantity must be greater than 0")
+
     assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
 
     snack_ids_after_adding = [
@@ -278,13 +285,7 @@ async def test_try_add_non_integer_quantity(app_on_add_snack_screen):
     screen.ids.snackFeeInput.setText("5.00%")
     screen.ids.confirmButton.dispatch("on_release")
 
-    await wait_for(
-        lambda: find_popup(ErrorMessagePopup) is not None,
-        message="error popup did not open",
-    )
-    popup = find_popup(ErrorMessagePopup)
-    assert popup.ids.errorMessagePopupLabel.text == "Quantity must be a number"
-    popup.dismiss(animation=False)
+    await assert_error_popup_message("Quantity must be a valid number")
 
     assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
     snack_ids_after_adding = [
@@ -308,13 +309,7 @@ async def test_try_add_non_numeric_price(app_on_add_snack_screen):
     screen.ids.snackFeeInput.setText("5.00%")
     screen.ids.confirmButton.dispatch("on_release")
 
-    await wait_for(
-        lambda: find_popup(ErrorMessagePopup) is not None,
-        message="error popup did not open",
-    )
-    popup = find_popup(ErrorMessagePopup)
-    assert popup.ids.errorMessagePopupLabel.text == "Price must be a valid number"
-    popup.dismiss(animation=False)
+    await assert_error_popup_message("Price must be a valid number")
 
     assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
     snack_ids_after_adding = [
@@ -338,13 +333,7 @@ async def test_try_add_nan_price_rejected(app_on_add_snack_screen):
     screen.ids.snackFeeInput.setText("5.00%")
     screen.ids.confirmButton.dispatch("on_release")
 
-    await wait_for(
-        lambda: find_popup(ErrorMessagePopup) is not None,
-        message="error popup did not open",
-    )
-    popup = find_popup(ErrorMessagePopup)
-    assert popup.ids.errorMessagePopupLabel.text == "Price must be a valid number"
-    popup.dismiss(animation=False)
+    await assert_error_popup_message("Price must be a valid number")
 
     assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
     snack_ids_after_adding = [
@@ -369,13 +358,7 @@ async def test_try_add_non_finite_fee_rejected(app_on_add_snack_screen, fee_text
     screen.ids.snackFeeInput.setText(f"{fee_text}%")
     screen.ids.confirmButton.dispatch("on_release")
 
-    await wait_for(
-        lambda: find_popup(ErrorMessagePopup) is not None,
-        message="error popup did not open",
-    )
-    popup = find_popup(ErrorMessagePopup)
-    assert popup.ids.errorMessagePopupLabel.text == "Fee must be a number"
-    popup.dismiss(animation=False)
+    await assert_error_popup_message("Fee must be a valid number")
 
     assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
     snack_ids_after_adding = [
@@ -428,13 +411,7 @@ async def test_try_add_non_numeric_fee_shows_error(app_on_add_snack_screen):
     screen.ids.snackFeeInput.setText("abc")
     screen.ids.confirmButton.dispatch("on_release")
 
-    await wait_for(
-        lambda: find_popup(ErrorMessagePopup) is not None,
-        message="error popup did not open",
-    )
-    popup = find_popup(ErrorMessagePopup)
-    assert popup.ids.errorMessagePopupLabel.text == "Fee must be a number"
-    popup.dismiss(animation=False)
+    await assert_error_popup_message("Fee must be a valid number")
 
     assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
     snack_ids_after_adding = [
@@ -519,6 +496,8 @@ async def test_try_add_negative_quantity(app_on_add_snack_screen):
     app_on_add_snack_screen.screenManager.current_screen.ids.confirmButton.dispatch(
         "on_release"
     )
+
+    await assert_error_popup_message("Quantity must be greater than 0")
 
     assert app_on_add_snack_screen.screenManager.current == "addSnackScreen"
 

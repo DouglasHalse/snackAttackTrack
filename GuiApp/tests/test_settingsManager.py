@@ -7,8 +7,10 @@ import pytest
 
 from GuiApp.widgets.settingsManager import (
     PaymentMethodType,
+    SETTING_DISPLAY_NAMES,
     SettingName,
     SettingsManager,
+    get_presentable_setting_name,
 )
 
 # Fixtures are counted as redefine-outer-name
@@ -440,6 +442,42 @@ class TestPaymentMethodType:
 
     def test_empty_value_falls_back_to_swish(self):
         assert PaymentMethodType("") == PaymentMethodType.SWISH
+
+
+@pytest.mark.parametrize(
+    ("setting_name", "expected"),
+    [
+        (SettingName.SPILL_FACTOR, "Spill factor"),
+        (SettingName.AUTO_LOGOUT_ON_IDLE_ENABLE, "Enable auto logout on idle"),
+        (SettingName.AUTO_LOGOUT_ON_IDLE_TIME, "Auto logout on idle time"),
+        (SettingName.AUTO_LOGOUT_AFTER_PURCHASE, "Auto logout after purchase"),
+        (SettingName.PURCHASE_FEE, "Purchase fee"),
+        (SettingName.PAYMENT_METHOD, "Payment method"),
+        (SettingName.PAYMENT_SWISH_NUMBER, "Payment Swish number"),
+        (
+            SettingName.GO_TO_SPLASH_SCREEN_ON_IDLE_ENABLE,
+            "Go to splash screen on idle",
+        ),
+        (
+            SettingName.GO_TO_SPLASH_SCREEN_ON_IDLE_TIME,
+            "Go to splash screen on idle time",
+        ),
+        (
+            SettingName.ORDER_INVENTORY_BY_MOST_PURCHASED,
+            "Order inventory by most purchased",
+        ),
+        (SettingName.ENABLE_GAMBLING, "Enable gambling"),
+        (SettingName.EXCITING_GAMBLING, "Exciting gambling"),
+        (SettingName.LOG_LEVEL, "Log level"),
+        (SettingName.DEBUG_AUTO_LOGOUT_TIMER, "Debug auto logout timer"),
+    ],
+)
+def test_presentable_setting_name(setting_name, expected):
+    assert get_presentable_setting_name(setting_name) == expected
+
+
+def test_every_setting_name_has_display_name():
+    assert set(SETTING_DISPLAY_NAMES) == {setting.value for setting in SettingName}
 
 
 # --- SettingsManager.is_payment_method_ready tests ---
