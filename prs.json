@@ -1,6 +1,19 @@
 {
   "prs": [
     {
+      "number": 408,
+      "title": "fix(ci): :bug: Skip visual diff publishing for fork PRs",
+      "branch": "fix/visual-diff-fork-prs",
+      "baseSha": "76e8d3677dfe1b93872e1afa8e03d41c7ee93748",
+      "headSha": "6416127e33fff14e12a5e7098b354236298fdd14",
+      "updated": "2026-12-19T18:21:26Z",
+      "state": "open",
+      "changed": 0,
+      "added": 0,
+      "removed": 0,
+      "total": 52
+    },
+    {
       "number": 407,
       "title": "fix(app): :bug: Centralize repeated-activation guards and touch dedup",
       "branch": "fix/action-gate",
@@ -57,5 +70,5 @@
       "mergedAt": "2026-12-19T10:48:05Z"
     }
   ],
-  "generated": "2026-12-19T18:18:05Z"
+  "generated": "2026-12-19T18:21:44Z"
 }
