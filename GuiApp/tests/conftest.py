@@ -58,6 +58,7 @@ _POPUP_ATTRS = {
         "remove_snack_confirmation_popup",
         "remove_snack_reason_popup",
     ),
+    "linkCardScreen": ("link_card_popup",),
 }
 
 
@@ -152,7 +153,7 @@ def _patch_instant_transitions():
 
 def _reset_manager_state(sm):
     """Clear logged-in user, timers and touch-dedup state on the manager."""
-    from widgets import customScreenManager as csm_module
+    from device import touch as touch_module
 
     sm._currentPatron = None
     sm.logged_in_user = None
@@ -166,8 +167,9 @@ def _reset_manager_state(sm):
     sm._logout_deadline = 0
     if getattr(sm.transition, "is_active", False):
         sm.transition.stop()
-    csm_module._touch_dedup_state["time"] = 0.0
-    csm_module._touch_dedup_state["pos"] = (0.0, 0.0)
+    touch_module._touch_dedup_state["time"] = 0.0
+    touch_module._touch_dedup_state["pos"] = (0.0, 0.0)
+    touch_module._ignored_touch_uids.clear()
 
 
 def _reset_screen_state(sm):
@@ -175,6 +177,10 @@ def _reset_screen_state(sm):
     from widgets.clickableTable import ClickableTable
 
     screens = {screen.name: screen for screen in sm.screens}
+    for screen in sm.screens:
+        actions = getattr(screen, "actions", None)
+        if actions is not None:
+            actions.reset()
     for screen_name, attrs in _POPUP_ATTRS.items():
         for attr in attrs:
             setattr(screens[screen_name], attr, None)

@@ -766,6 +766,38 @@ async def test_duplicate_spin_tap_opens_single_insufficient_funds_popup(app):
 
 
 @pytest.mark.asyncio
+async def test_wheel_spin_without_enough_selected_snacks_does_not_latch_gate(
+    app_with_only_users, monkeypatch
+):
+    app = app_with_only_users
+    db = app.screenManager.database
+    db.addSnack("SpinA", 2, "imgA", Credits("5.00"))
+    db.addSnack("SpinB", 2, "imgB", Credits("5.00"))
+    await goto_wheel_screen(app)
+    screen = app.screenManager.current_screen
+    original_get_selected = screen.ids.win_table.getSelectedEntries
+    selected_ids = []
+    monkeypatch.setattr(
+        screen.ids.win_table, "getSelectedEntries", lambda: list(selected_ids)
+    )
+
+    screen.onSpinButtonPressed()
+
+    assert not screen.actions.is_active("spin")
+    assert screen.isSpinning is False
+
+    selected_ids.append(original_get_selected()[0])
+    screen.onSpinButtonPressed()
+    assert not screen.actions.is_active("spin")
+    assert screen.isSpinning is False
+
+    selected_ids.extend(original_get_selected()[:2])
+    screen.onSpinButtonPressed()
+    assert screen.isSpinning is True
+    await wait_for_spin_to_finish(app, screen)
+
+
+@pytest.mark.asyncio
 async def test_wheel_spin_guard_resets_on_reentry(app_with_only_users):
     app = app_with_only_users
     db = app.screenManager.database

@@ -148,6 +148,35 @@ async def confirm_clear_history(screen):
 
 
 @pytest.mark.asyncio
+async def test_clear_history_duplicate_taps_open_single_popup(app):
+    screen = await open_system_settings_screen(app)
+    row_button = clear_history_row(screen).ids.button
+
+    row_button.dispatch("on_release")
+    row_button.dispatch("on_release")
+    await wait_until_stable(
+        lambda: find_remove_popup() is not None and find_remove_popup().height,
+        frames=2,
+    )
+
+    popups = [
+        child for child in Window.children if isinstance(child, RemoveConfirmationPopup)
+    ]
+    assert len(popups) == 1
+
+    press_button_with_text(popups[0], "Cancel").dispatch("on_release")
+    await wait_for(lambda: popups[0].parent is None, message="popup was not dismissed")
+    assert find_remove_popup() is None
+
+    await open_clear_history_popup(screen)
+    assert find_remove_popup() is not None
+    press_button_with_text(find_remove_popup(), "Cancel").dispatch("on_release")
+    await wait_for(
+        lambda: find_remove_popup() is None, message="second popup was not dismissed"
+    )
+
+
+@pytest.mark.asyncio
 async def test_cancel_clear_history_keeps_history(app):
     screen = await open_system_settings_screen(app)
     seeded = seed_history(app)

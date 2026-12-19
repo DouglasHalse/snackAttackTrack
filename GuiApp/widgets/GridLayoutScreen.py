@@ -5,9 +5,10 @@ from kivy.properties import (
     StringProperty,
 )
 from kivy.uix.gridlayout import GridLayout
+from widgets.actionGate import ActionGateMixin
 
 
-class GridLayoutScreen(GridLayout):
+class GridLayoutScreen(ActionGateMixin, GridLayout):
     """Screen is an element intended to be used with a :class:`ScreenManager`.
     Check module documentation for more information.
 

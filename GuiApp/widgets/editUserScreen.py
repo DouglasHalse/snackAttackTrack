@@ -19,14 +19,9 @@ class EditUserScreen(GridLayoutScreen):
         super().__init__(**kwargs)
         self.ids.header.bind(on_back_button_pressed=self.on_back_button_pressed)
         self.remove_confirmation_popup = None
-        self._confirm_in_progress = False
 
     def on_back_button_pressed(self, *args):
         self.manager.transitionToScreen("editUsersScreen", transitionDirection="right")
-
-    def on_pre_enter(self, *args):
-        self._confirm_in_progress = False
-        return super().on_pre_enter(*args)
 
     def on_enter(self, *args):
         self.manager.RFIDReader.start(self.cardRead)
@@ -60,9 +55,11 @@ class EditUserScreen(GridLayoutScreen):
     def cardRead(self, cardId, *args):
         self.ids.cardIdInput.setText(str(cardId))
 
-    def onConfirm(self):
-        if self._confirm_in_progress:
-            logger.debug("Ignoring repeated confirm activation")
+    def onConfirm(self):  # pylint: disable=too-many-return-statements
+        if (
+            self.actions.is_blocked("confirm")
+            or self.manager.current != "editUserScreen"
+        ):
             return
 
         newFirstName = self.ids.firstNameInput.getText()
@@ -107,7 +104,8 @@ class EditUserScreen(GridLayoutScreen):
             totalCredits=newCredits,
         )
 
-        self._confirm_in_progress = True
+        if not self.actions.try_start("confirm"):
+            return
         if self.user_to_edit.totalCredits != newCredits:
             self.manager.database.addEditTransaction(
                 patronID=self.user_to_edit.patronId,
@@ -138,6 +136,9 @@ class EditUserScreen(GridLayoutScreen):
         self.manager.transitionToScreen("editUsersScreen", transitionDirection="right")
 
     def onRemove(self):
+        if self.actions.is_blocked("remove"):
+            return
+
         def on_removed_callback(*args):
             removed_id = self.user_to_edit.patronId
             removed_name = self.user_to_edit.firstName
@@ -149,8 +150,17 @@ class EditUserScreen(GridLayoutScreen):
                 "editUsersScreen", transitionDirection="right"
             )
 
+        if not self.actions.try_start("remove"):
+            return
         self.remove_confirmation_popup = RemoveConfirmationPopup(
             question_text=f"Are you sure you want to remove {self.user_to_edit.firstName}?"
         )
-        self.remove_confirmation_popup.bind(on_removed=on_removed_callback)
+        self.remove_confirmation_popup.bind(
+            on_removed=on_removed_callback,
+            on_dismiss=self._clear_remove_confirmation_popup,
+        )
         self.remove_confirmation_popup.open()
+
+    def _clear_remove_confirmation_popup(self, *_args):
+        self.actions.finish("remove")
+        self.remove_confirmation_popup = None

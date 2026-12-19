@@ -25,7 +25,6 @@ class BuyScreen(GridLayoutScreen):
         self.snackDict = {}
         self.snackStash = {}
         self._snack_data = {}
-        self._purchase_in_progress = False
         self.ids.header.bind(on_back_button_pressed=self.on_back_button_pressed)
         self.insufficient_funds_popup = None
         self._empty_cart_popup = None
@@ -67,7 +66,6 @@ class BuyScreen(GridLayoutScreen):
         return super().on_pre_leave(*args)
 
     def on_pre_enter(self, *args):
-        self._purchase_in_progress = False
         self.initInventory()
         self.updateTotalPrice()
         return super().on_pre_enter(*args)
@@ -232,19 +230,20 @@ class BuyScreen(GridLayoutScreen):
         return totalPrice
 
     def _clear_insufficient_funds_popup(self, *_args):
+        self.actions.finish("insufficient-funds")
         self.insufficient_funds_popup = None
 
     def _clear_empty_cart_popup(self, *_args):
+        self.actions.finish("empty-cart")
         self._empty_cart_popup = None
 
     def onBuy(self):
         # A duplicated touch fires on_release twice; ignore the second one.
-        if self._purchase_in_progress:
-            logger.debug("Ignoring repeated purchase activation")
+        if self.actions.is_blocked("purchase"):
             return
 
         if self.isShoppingCartEmpty():
-            if self._empty_cart_popup is not None:
+            if not self.actions.try_start("empty-cart"):
                 return
             self._empty_cart_popup = ErrorMessagePopup(
                 errorMessage="Shopping cart is empty"
@@ -259,7 +258,7 @@ class BuyScreen(GridLayoutScreen):
         currentPatron = self.manager.getCurrentPatron()
 
         if totalPrice > currentPatron.totalCredits:
-            if self.insufficient_funds_popup is not None:
+            if not self.actions.try_start("insufficient-funds"):
                 return
             creditsNeeded = totalPrice - currentPatron.totalCredits
             logger.warning(
@@ -284,7 +283,8 @@ class BuyScreen(GridLayoutScreen):
         # Purchase validation passed
         #
 
-        self._purchase_in_progress = True
+        if not self.actions.try_start("purchase"):
+            return
         creditsBeforePurchase = currentPatron.totalCredits
         creditsAfterPurchase = creditsBeforePurchase - totalPrice
 

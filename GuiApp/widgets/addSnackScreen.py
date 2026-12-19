@@ -15,7 +15,6 @@ logger = get_logger(__name__)
 class AddSnackScreen(GridLayoutScreen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._confirm_in_progress = False
         self.ids.snackNameInput.setInputChangedCallback(self.updateText)
         self.ids.snackQuantityInput.setInputChangedCallback(self.updateText)
         self.ids.snackPriceInput.setInputChangedCallback(self.updateText)
@@ -26,7 +25,6 @@ class AddSnackScreen(GridLayoutScreen):
         self.manager.transitionToScreen("editSnacksScreen", transitionDirection="right")
 
     def on_pre_enter(self, *args):
-        self._confirm_in_progress = False
         purchaseFee = self.manager.settingsManager.get_setting_value(
             settingName=SettingName.PURCHASE_FEE
         )
@@ -86,8 +84,7 @@ class AddSnackScreen(GridLayoutScreen):
         self.ids.pricePerItemLabel.text = f"{pricePerItem:.2f} credits per item"
 
     def onConfirm(self, *largs):  # pylint: disable=too-many-return-statements
-        if self._confirm_in_progress:
-            logger.debug("Ignoring repeated confirm activation")
+        if self.actions.is_blocked("confirm"):
             return
 
         snackName = self.ids.snackNameInput.getText()
@@ -130,7 +127,8 @@ class AddSnackScreen(GridLayoutScreen):
         priceWithFee = totalPrice * (1 + purchaseFee)
 
         pricePerItem = priceWithFee / quantity
-        self._confirm_in_progress = True
+        if not self.actions.try_start("confirm"):
+            return
 
         self.manager.database.addSnack(
             itemName=snackName,

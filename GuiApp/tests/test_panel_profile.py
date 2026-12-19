@@ -461,6 +461,67 @@ def test_touch_transform_wraps_window_events(monkeypatch):
     ]
 
 
+def test_touch_dedup_runs_inside_transform_wrapper(monkeypatch):
+    calls = []
+    now = [1000.0]
+
+    class FakeWindow:
+        width = 800
+        height = 480
+        rotation = 0
+
+        def on_touch_down(self, touch):
+            calls.append((touch.x, touch.y))
+            return True
+
+        def on_touch_move(self, touch):
+            calls.append(("move", touch.x, touch.y))
+
+        def on_touch_up(self, touch):
+            calls.append(("up", touch.x, touch.y))
+
+    monkeypatch.setattr(touch_module, "_INSTALLED", False)
+    monkeypatch.setattr(touch_module, "_touch_dedup_installed", False)
+    monkeypatch.setattr(
+        touch_module, "_touch_dedup_state", {"time": 0.0, "pos": (0.0, 0.0)}
+    )
+    monkeypatch.setattr(touch_module, "_ignored_touch_uids", {})
+    monkeypatch.setattr(touch_module, "_dedup_hit_count", 0)
+    monkeypatch.setattr(touch_module, "_screen_manager_ref", None)
+    monkeypatch.setattr(touch_module, "time_monotonic", lambda: now[0])
+    touch_module.set_touch_calibration(
+        {
+            "rotation": 0,
+            "a": 0.5,
+            "b": 0.0,
+            "c": 0.5,
+            "d": 0.0,
+            "e": 0.5,
+            "f": 0.5,
+        }
+    )
+    window = FakeWindow()
+    try:
+        touch_module.install_touch_dedup(window)
+        touch_module.install_touch_transform(window)
+
+        first = SimpleNamespace(x=0.0, y=0.0, pos=(0.0, 0.0))
+        duplicate = SimpleNamespace(x=10.0, y=0.0, pos=(0.0, 0.0))
+        later = SimpleNamespace(x=0.0, y=400.0, pos=(0.0, 0.0))
+        window.on_touch_down(first)
+        now[0] = 1000.01
+        window.on_touch_down(duplicate)
+        window.on_touch_move(duplicate)
+        window.on_touch_up(duplicate)
+        now[0] = 1000.2
+        window.on_touch_down(later)
+    finally:
+        touch_module.set_touch_calibration(None)
+
+    assert calls[0] == pytest.approx((400.0, 240.0))
+    assert calls[1] == pytest.approx((400.0, 440.0))
+
+
 def test_compute_touch_calibration_fits_shifted_corners():
     pairs = [
         ((0.1, 0.9), (0.1, 0.9)),

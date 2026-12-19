@@ -729,6 +729,9 @@ class EditSystemSettingsScreen(
         ).start()
 
     def clear_history(self):
+        if not self.actions.try_start("clear-history"):
+            return
+
         def on_removed_callback(*args):
             self.manager.database.clear_added_snacks()
             self.manager.database.clear_transactions()
@@ -739,5 +742,8 @@ class EditSystemSettingsScreen(
             question_text="Are you sure you want to clear all history? This action cannot be undone.",
             custom_remove_button_text="Clear",
         )
-        popup.bind(on_removed=on_removed_callback)
+        popup.bind(
+            on_removed=on_removed_callback,
+            on_dismiss=lambda *_args: self.actions.finish("clear-history"),
+        )
         popup.open()

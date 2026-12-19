@@ -106,10 +106,10 @@ class TestDefaultPaths:
         self, main_module, monkeypatch, tmp_path
     ):
         from kivy.app import App
-        from widgets import customScreenManager as csm_module
+        from device import touch as touch_module
 
         monkeypatch.chdir(tmp_path)
-        original_manager_ref = csm_module._screen_manager_ref
+        original_manager_ref = touch_module._screen_manager_ref
         original_running_app = App._running_app
         settings_manager = mock.MagicMock()
         try:
@@ -122,7 +122,7 @@ class TestDefaultPaths:
                     main_module.snackAttackTrackApp(use_inspector=False)
         finally:
             App._running_app = original_running_app
-            csm_module._screen_manager_ref = original_manager_ref
+            touch_module._screen_manager_ref = original_manager_ref
 
         settings_cls.assert_called_once_with(main_module.DEFAULT_SETTINGS_PATH)
         database_cls.assert_called_once_with(
@@ -148,11 +148,11 @@ class TestBuildInspector:
         """Build a throwaway app and restore the Kivy global singletons after."""
         from kivy.app import App
         from kivy.core.window import Window
-        from widgets import customScreenManager as csm_module
+        from device import touch as touch_module
 
         from GuiApp import main as main_module
 
-        original_manager_ref = csm_module._screen_manager_ref
+        original_manager_ref = touch_module._screen_manager_ref
         original_running_app = App._running_app
         app = self._make_app(tmp_path, use_inspector=use_inspector)
         try:
@@ -166,7 +166,7 @@ class TestBuildInspector:
             result = app.build()
         finally:
             App._running_app = original_running_app
-            csm_module._screen_manager_ref = original_manager_ref
+            touch_module._screen_manager_ref = original_manager_ref
             Window.unbind(on_key_down=app._on_keyboard_down)
             app.database.close()
         return app, result, builder, create_inspector

@@ -157,6 +157,8 @@ class LogScreen(GridLayoutScreen):
         """Show confirmation popup, then clear all log files."""
         if self._exportLogsBusy:
             return
+        if not self.actions.try_start("clear-logs"):
+            return
 
         def on_confirmed(*_args):
             # Flush all logging handlers to avoid partial writes
@@ -182,5 +184,8 @@ class LogScreen(GridLayoutScreen):
             question_text="Are you sure you want to clear all logs?\nThis action cannot be undone.",
             custom_remove_button_text="Clear",
         )
-        popup.bind(on_removed=on_confirmed)
+        popup.bind(
+            on_removed=on_confirmed,
+            on_dismiss=lambda *_args: self.actions.finish("clear-logs"),
+        )
         popup.open()
