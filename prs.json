@@ -1,6 +1,19 @@
 {
   "prs": [
     {
+      "number": 407,
+      "title": "fix(app): :bug: Centralize repeated-activation guards and touch dedup",
+      "branch": "fix/action-gate",
+      "baseSha": "b78130af76dec5ac65804ff121ad9fe59e183f62",
+      "headSha": "6c2be8469f7ffeb41568ee7def830b4a853355f6",
+      "updated": "2026-12-19T17:17:22Z",
+      "state": "open",
+      "changed": 0,
+      "added": 0,
+      "removed": 0,
+      "total": 52
+    },
+    {
       "number": 406,
       "title": "fix(clickable-table): :bug: Clip recycled table rows without hiding them",
       "branch": "fix/issue-311-clickable-table-scroll-leak",
@@ -43,5 +56,5 @@
       "mergedAt": "2026-12-19T10:48:05Z"
     }
   ],
-  "generated": "2026-12-19T14:56:34Z"
+  "generated": "2026-12-19T17:17:35Z"
 }
