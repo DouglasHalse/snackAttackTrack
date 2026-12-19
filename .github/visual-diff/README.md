@@ -23,9 +23,11 @@ reopened, closed), on pushes to `main`, and daily.
 - **publish**: pushes the result to the `gh-pages` branch under `pr/<number>/`,
   updates `prs.json`, and writes a sticky comment on the pull request linking to
   `https://<owner>.github.io/<repo>/#/pr/<number>`.
-- **cleanup**: on PR close, removes `pr/<number>/` and its `prs.json` entry.
+- **cleanup**: on PR close, merged entries move to `archive/<number>/` and are marked
+  `state: "merged"` with `mergedAt`; PRs closed without merging are removed.
 - **site**: on pushes to `main`, copies `site/` to the root of `gh-pages`.
-- **prune**: daily (and manual dispatch) removal of entries with no open PR.
+- **prune**: daily (and manual dispatch) removal of open entries with no open PR;
+  archived entries are never pruned.
 
 GitHub Pages must serve branch `gh-pages` from `/`. Pull requests from forks get a
 read-only `GITHUB_TOKEN` and cannot publish.
@@ -60,6 +62,7 @@ All paths are relative to the site root. `site/` files are copied to the root of
       "baseSha": "0a50520…",
       "headSha": "9e91054…",
       "updated": "2026-12-19T12:00:00Z",
+      "state": "open",
       "changed": 16,
       "added": 0,
       "removed": 0,
@@ -68,6 +71,10 @@ All paths are relative to the site root. `site/` files are copied to the root of
   ]
 }
 ```
+
+- `state` is `open` or `merged`; merged entries also carry `mergedAt`.
+- Open entries live under `pr/<number>/`, merged entries under `archive/<number>/`.
+- Entries are only removed for PRs closed without merging; merged entries are kept.
 
 `pr/<number>/data.json` — screen manifest:
 

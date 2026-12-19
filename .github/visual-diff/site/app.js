@@ -172,9 +172,29 @@
     return indexState.promise;
   }
 
+  function prBase(number, entry) {
+    if (entry && entry.state === "merged") {
+      return "archive/" + encodeURIComponent(number) + "/";
+    }
+    return "pr/" + encodeURIComponent(number) + "/";
+  }
+
   function loadPr(number) {
     if (!prCache.has(number)) {
-      var promise = fetchJson("pr/" + encodeURIComponent(number) + "/data.json");
+      var promise = loadIndex().then(function (index) {
+        var list = index.prs || [];
+        var entry = null;
+        for (var i = 0; i < list.length; i++) {
+          if (String(list[i].number) === String(number)) {
+            entry = list[i];
+            break;
+          }
+        }
+        var base = prBase(number, entry);
+        return fetchJson(base + "data.json").then(function (data) {
+          return { data: data, base: base, entry: entry };
+        });
+      });
       promise.catch(function () {
         prCache.delete(number);
       });
@@ -226,31 +246,51 @@
       var prs = (data.prs || []).slice().sort(function (a, b) {
         return Number(b.number) - Number(a.number);
       });
+      var open = prs.filter(function (pr) {
+        return (pr.state || "open") !== "merged";
+      });
+      var merged = prs.filter(function (pr) {
+        return pr.state === "merged";
+      });
 
       var fragment = document.createDocumentFragment();
-      fragment.appendChild(h("h1", null, "Open pull requests"));
+      fragment.appendChild(h("h1", null, "Pull requests"));
       fragment.appendChild(
         h(
           "p",
           { class: "lede" },
-          "Screens rendered from the base and head commits of each open pull request. Open one to compare before and after."
+          "Screens rendered from the base and head commits of each pull request. Open one to compare before and after."
         )
       );
+      fragment.appendChild(
+        h("h2", { class: "section-title" }, "Open (" + open.length + ")")
+      );
 
-      if (!prs.length) {
+      if (!open.length) {
         fragment.appendChild(
           h(
             "div",
-            { class: "empty" },
+            { class: "empty compact" },
             "No open pull requests have visual diff data."
           )
         );
       } else {
         var list = h("div", { class: "pr-list" });
-        prs.forEach(function (pr) {
+        open.forEach(function (pr) {
           list.appendChild(prCard(pr));
         });
         fragment.appendChild(list);
+      }
+
+      if (merged.length) {
+        fragment.appendChild(
+          h("h2", { class: "section-title" }, "Merged (" + merged.length + ")")
+        );
+        var mergedList = h("div", { class: "pr-list" });
+        merged.forEach(function (pr) {
+          mergedList.appendChild(prCard(pr));
+        });
+        fragment.appendChild(mergedList);
       }
 
       if (data.generated) {
@@ -291,6 +331,9 @@
         h("span", { class: "badge" }, total + (total === 1 ? " screen" : " screens"))
       );
     }
+    if (pr.state === "merged") {
+      badges.appendChild(h("span", { class: "badge merged" }, "Merged"));
+    }
 
     var metaParts = [];
     if (pr.branch) {
@@ -299,7 +342,9 @@
     if (pr.baseSha || pr.headSha) {
       metaParts.push(shortSha(pr.baseSha) + " → " + shortSha(pr.headSha));
     }
-    if (pr.updated) {
+    if (pr.state === "merged" && pr.mergedAt) {
+      metaParts.push("merged " + relativeTime(pr.mergedAt));
+    } else if (pr.updated) {
       metaParts.push("updated " + relativeTime(pr.updated));
     }
 
@@ -344,12 +389,12 @@
   }
 
   function renderPr(route) {
-    return loadPr(route.number).then(function (data) {
-      if (view && view.number === String(data.number)) {
+    return loadPr(route.number).then(function (loaded) {
+      if (view && view.number === String(loaded.data.number)) {
         selectScreen(route.screen);
         return;
       }
-      buildPrView(data);
+      buildPrView(loaded.data, loaded.base, loaded.entry);
       selectScreen(route.screen);
     });
   }
@@ -389,11 +434,11 @@
     return "No changes";
   }
 
-  function buildPrView(data) {
+  function buildPrView(data, base, entry) {
     var number = String(data.number);
     var ordered = orderScreens(data.screens || []);
-    var base = "pr/" + encodeURIComponent(number) + "/";
     var counts = countStatuses(ordered);
+    var isMerged = Boolean(entry && entry.state === "merged");
     var els = {};
 
     document.title = "#" + number + " · Snack Attack Track visual diff";
@@ -422,6 +467,15 @@
         )
       );
     }
+    if (isMerged && entry.mergedAt) {
+      meta.appendChild(
+        h(
+          "span",
+          { class: "meta-dot", title: absoluteTime(entry.mergedAt) },
+          "merged " + relativeTime(entry.mergedAt)
+        )
+      );
+    }
 
     var header = h(
       "div",
@@ -439,6 +493,7 @@
       h(
         "div",
         { class: "pr-head-badges" },
+        isMerged ? h("span", { class: "badge merged" }, "Merged") : null,
         countsBadges(counts),
         data.prUrl
           ? h(
