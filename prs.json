@@ -1,6 +1,19 @@
 {
   "prs": [
     {
+      "number": 411,
+      "title": "chore(release): :bookmark: Release version 0.1.2",
+      "branch": "chore/release-0.1.2",
+      "baseSha": "a6d912a094070a4d4cca437cf1de78bd40a1edf4",
+      "headSha": "98fb3c26ccb258df02a7faff6ef9fba0d90559a7",
+      "updated": "2026-12-20T16:48:28Z",
+      "state": "open",
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "total": 52
+    },
+    {
       "number": 410,
       "title": "perf(app): :zap: Translate screen canvases during slide transitions",
       "branch": "perf/canvas-slide-transition",
@@ -99,5 +112,5 @@
       "mergedAt": "2026-12-19T10:48:05Z"
     }
   ],
-  "generated": "2026-12-20T16:27:33Z"
+  "generated": "2026-12-20T16:48:41Z"
 }
