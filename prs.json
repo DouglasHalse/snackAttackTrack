@@ -5,8 +5,8 @@
       "title": "perf(app): :zap: Translate screen canvases during slide transitions",
       "branch": "perf/canvas-slide-transition",
       "baseSha": "923e3e64633eccfefb10017daea7ec817de02c36",
-      "headSha": "9cb4b836397b91e708161b483fe32bc5f97650e1",
-      "updated": "2026-12-20T15:37:26Z",
+      "headSha": "a907b287e3822eb8d40c48be182a6e18eed293ed",
+      "updated": "2026-12-20T16:10:03Z",
       "state": "open",
       "changed": 0,
       "added": 0,
@@ -98,5 +98,5 @@
       "mergedAt": "2026-12-19T10:48:05Z"
     }
   ],
-  "generated": "2026-12-20T15:37:44Z"
+  "generated": "2026-12-20T16:10:17Z"
 }
