@@ -10,10 +10,10 @@ from kivy.uix.screenmanager import (
     Screen,
     ScreenManager,
     ScreenManagerException,
-    SlideTransition,
 )
 from RFIDReader import RFIDReader
 from logger import get_logger
+from widgets.canvasSlideTransition import CanvasSlideTransition
 from widgets.GridLayoutScreen import GridLayoutScreen
 from widgets.popups.noPaymentMethodPopup import NoPaymentMethodPopup
 from widgets.settingsManager import SettingName, SettingsManager
@@ -201,6 +201,8 @@ class CustomScreenManager(ScreenManager):
         self.logged_in_user = self._currentPatron
 
     def transitionToScreen(self, screenName, transitionDirection: str = "left"):
+        if getattr(self, "current", None) == screenName:
+            return
         old_screen = (
             self.current if hasattr(self, "current") and self.current else "(none)"
         )
@@ -210,7 +212,14 @@ class CustomScreenManager(ScreenManager):
             screenName,
             transitionDirection,
         )
-        self.transition = SlideTransition(direction=transitionDirection)
+        # Reuse the live transition. ScreenManager.on_current stops only the
+        # transition it is handed, so replacing an active one would orphan its
+        # animation: stacked canvas wrappers, a late on_complete removing the
+        # incoming screen, and is_active guards reading the wrong object.
+        if isinstance(self.transition, CanvasSlideTransition):
+            self.transition.direction = transitionDirection
+        else:
+            self.transition = CanvasSlideTransition(direction=transitionDirection)
         self.current = screenName
 
     def consume_login_payment_prompt(self) -> bool:
