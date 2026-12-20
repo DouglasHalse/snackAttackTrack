@@ -4,7 +4,6 @@
 import pytest
 from kivy.core.window import Window
 from kivy.graphics import (
-    BoxShadow,
     Color,
     RoundedRectangle,
     SmoothEllipse,
@@ -18,6 +17,7 @@ from PIL import Image, ImageChops
 from tests.helpers import wait_for, wait_for_screen, wait_frames, wait_until_stable
 from widgets.uiElements.buttons import RedButton
 from widgets.uiElements.layouts import ClickableRoundedTwoColorGridLayout
+from widgets.uiElements.shadowTexture import ShadowTexture
 
 PANEL_SIZE = (800, 480)
 SMOOTH_SHAPES = (
@@ -167,7 +167,7 @@ def _window_to_image_point(x, y, image_size):
 
 
 def _assert_button_canvas_style(button):
-    assert any(isinstance(i, BoxShadow) for i in button.canvas.before.children)
+    assert any(isinstance(i, ShadowTexture) for i in button.canvas.before.children)
     shapes = [i for i in button.canvas.children if isinstance(i, RoundedRectangle)]
     assert len(shapes) == 2
     assert any(isinstance(shape, SmoothRoundedRectangle) for shape in shapes)
@@ -247,7 +247,7 @@ async def test_scrollable_user_carousel_tiles_use_no_translucent_smooth_shapes(a
     assert tiles
     for tile in tiles:
         assert not _translucent_smooth_shapes(tile)
-        assert any(isinstance(i, BoxShadow) for i in tile.canvas.before.children)
+        assert any(isinstance(i, ShadowTexture) for i in tile.canvas.before.children)
         assert any(
             isinstance(i, Color) and i.rgba[3] == pytest.approx(0.65)
             for i in tile.canvas.before.children
