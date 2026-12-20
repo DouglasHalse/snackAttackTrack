@@ -35,7 +35,7 @@ One run takes roughly 25 s (39 transitions, ~0.7 s each including the 0.4 s slid
 | Metric | Definition |
 |---|---|
 | `trigger_ms` | Wall time of the synchronous trigger call (tap handler / `transitionToScreen`). Screen `on_pre_enter` work that runs synchronously lands here. |
-| `wall_ms` | Trigger to transition finished + settle frames. Includes the 0.4 s `SlideTransition`. |
+| `wall_ms` | Trigger to transition finished + settle frames. Includes the 0.4 s slide transition (`CanvasSlideTransition`). |
 | `work_ms` | Wall time spent inside Kivy Clock per-frame processing (`Clock.post_idle` and `Clock.tick_draw`: scheduled callbacks, animations, triggers). Window GL drawing is excluded. |
 | `frames`, `median_gap_ms`, `max_gap_ms` | Frame intervals sampled by a per-frame Clock probe while the transition runs. Pacing follows the display/GL swap (60 Hz on the Pi, the desktop's refresh otherwise). |
 | `jank_frames` | Frames with an interval above `--jank-ms` (33 ms = two missed 60 Hz frames). |

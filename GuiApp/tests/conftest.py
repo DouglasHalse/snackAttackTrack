@@ -135,7 +135,7 @@ def _remove_if_exists(path, retries=3, delay=0.2):
 
 
 def _patch_instant_transitions():
-    """Let SlideTransition finish on the next Clock tick instead of 0.4 s."""
+    """Let slide transitions finish on the next Clock tick instead of 0.4 s."""
     global _TRANSITIONS_PATCHED  # pylint: disable=global-statement
     if _TRANSITIONS_PATCHED:
         return

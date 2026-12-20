@@ -7,6 +7,7 @@ from kivy.uix.screenmanager import SlideTransition
 from PIL import Image
 
 from tests.helpers import wait_for, wait_for_screen, wait_frames, wait_until_stable
+from widgets.canvasSlideTransition import CanvasSlideTransition
 
 PANEL_SIZE = (800, 480)
 BACKGROUND = (165, 231, 234)
@@ -78,11 +79,23 @@ def _leaks_in_shots(shots, baseline):
     return leaks
 
 
-async def _capture_transition_leaks(screen_manager, baseline, tmp_path):
+def _screen_offset_x(transition, screen):
+    if isinstance(transition, CanvasSlideTransition):
+        return screen.x + transition.offset(screen)[0]
+    return screen.x
+
+
+async def _capture_transition_leaks(screen_manager, baseline, tmp_path, transition):
     login_screen = screen_manager.get_screen("loginScreen")
     splash_screen = screen_manager.get_screen("splashScreen")
     shots = []
-    state = {"active": False, "previous": (login_screen.x, splash_screen.x)}
+    state = {
+        "active": False,
+        "previous": (
+            _screen_offset_x(transition, login_screen),
+            _screen_offset_x(transition, splash_screen),
+        ),
+    }
 
     def on_draw(*_args):
         if not state["active"]:
@@ -90,24 +103,38 @@ async def _capture_transition_leaks(screen_manager, baseline, tmp_path):
         previous_login_x, previous_splash_x = state["previous"]
         saved = Window.screenshot(str(tmp_path / f"frame_{len(shots):02d}.png"))
         shots.append((saved, previous_login_x, previous_splash_x))
-        state["previous"] = (login_screen.x, splash_screen.x)
+        state["previous"] = (
+            _screen_offset_x(transition, login_screen),
+            _screen_offset_x(transition, splash_screen),
+        )
 
     Window.fbind("on_draw", on_draw)
     try:
-        screen_manager.transition = SlideTransition(direction="left", duration=0.5)
+        screen_manager.transition = transition
         screen_manager.current = "loginScreen"
         state["active"] = True
         await wait_for_screen(screen_manager, "loginScreen", timeout=10)
     finally:
         state["active"] = False
         Window.unbind(on_draw=on_draw)
+        transition.duration = 0
 
     assert len(shots) > 2, "transition did not render any frames"
     return _leaks_in_shots(shots, baseline)
 
 
+@pytest.mark.parametrize(
+    "transition_factory",
+    [
+        lambda: SlideTransition(direction="left", duration=0.5),
+        lambda: CanvasSlideTransition(direction="left", duration=0.5),
+    ],
+    ids=["slide-transition", "canvas-slide-transition"],
+)
 @pytest.mark.asyncio
-async def test_login_transition_clips_scrolled_carousel(app, tmp_path):
+async def test_login_transition_clips_scrolled_carousel(
+    app, tmp_path, transition_factory
+):
     original_size = await _use_panel_size()
     try:
         database = app.screenManager.database
@@ -135,7 +162,9 @@ async def test_login_transition_clips_scrolled_carousel(app, tmp_path):
         baseline = Image.open(baseline_path).convert("RGB")
         baseline.load()
 
-        leaks = await _capture_transition_leaks(screen_manager, baseline, tmp_path)
+        leaks = await _capture_transition_leaks(
+            screen_manager, baseline, tmp_path, transition_factory()
+        )
         assert not leaks, f"carousel content leaked over the splash screen: {leaks}"
     finally:
         await _restore_window_size(original_size)
