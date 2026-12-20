@@ -11,7 +11,7 @@ is available on GitHub Releases.
 - Opening System Settings starts an asynchronous check of the GitHub Releases
   API for `DouglasHalse/snackAttackTrack` (cached for five minutes). Drafts and
   prereleases are ignored; semantic versions are read from the release tag
-  (`v0.1.1`) or release name, and the highest version is compared
+  (`v0.1.2`) or release name, and the highest version is compared
   with `APP_VERSION`.
 - If a newer release exists, the Update button in the version row lights up
   (green and enabled). Tapping it runs a crash-safe update transaction:
@@ -58,7 +58,7 @@ is available on GitHub Releases.
 1. Bump `APP_VERSION` in `GuiApp/version.py` and commit it.
 2. Build the Raspberry Pi image from the exact release tag with
    `scripts/build_pi_image.sh --name snackattack-X.Y.Z` and verify its checksum.
-3. Create a GitHub **Release** with tag `vX.Y.Z` (for example `v0.1.1`) and title
+3. Create a GitHub **Release** with tag `vX.Y.Z` (for example `v0.1.2`) and title
    `Snack Attack Track X.Y.Z`, attaching `snackattack-X.Y.Z.img.xz` and
    `snackattack-X.Y.Z.img.xz.sha256`. The release must not be a draft or marked
    as a prerelease. Follow the full

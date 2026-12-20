@@ -12,7 +12,7 @@ recovery and launcher/guard/OS changes require the image.
 ## 1. Prepare the version commit
 
 - [ ] Bump `APP_VERSION` in `GuiApp/version.py` (semantic version, for example
-      `0.1.1`).
+      `0.1.2`).
 - [ ] Update any version expectations in tests and docs.
 - [ ] Run `venv/Scripts/python.exe -m pytest --schema-version=v3`.
 - [ ] Run `venv/Scripts/python.exe -m pre_commit run --all-files`.
@@ -86,7 +86,7 @@ recovery and launcher/guard/OS changes require the image.
 - [ ] Flash the image and verify the kiosk boots, System Settings shows
       `Version X.Y.Z`, and Updates says `Up to date`.
 - [ ] Optional future-release test: publish `vX.Y.(Z+1)` (for example
-      `v0.1.2` after `v0.1.1`), open System Settings on the Pi, tap the green
+      `v0.1.3` after `v0.1.2`), open System Settings on the Pi, tap the green
       Update button and verify it restarts into the new version and clears the
       update journal.
 
