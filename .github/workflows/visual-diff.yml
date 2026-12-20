@@ -169,29 +169,6 @@ jobs:
                   (rank[a.status] ?? 9) - (rank[b.status] ?? 9) ||
                   (b.changedPct || 0) - (a.changedPct || 0)
               );
-            let body = `${marker}\n## Visual diff\n\n`;
-            if (rows.length === 0) {
-              body += `No visual changes detected. [Open the dashboard](${dashboardUrl}).`;
-            } else {
-              const parts = [];
-              if (summary.changed) parts.push(`${summary.changed} changed`);
-              if (summary.added) parts.push(`${summary.added} added`);
-              if (summary.removed) parts.push(`${summary.removed} removed`);
-              body += `${parts.join(' · ')} of ${summary.total} screens — [open the dashboard](${dashboardUrl})\n\n`;
-              body += '| Screen | Change |\n| --- | --- |\n';
-              for (const screen of rows.slice(0, 25)) {
-                const label =
-                  screen.status === 'changed'
-                    ? `${screen.changedPct.toFixed(2)}% changed`
-                    : screen.status === 'added'
-                      ? 'Added'
-                      : 'Removed';
-                body += `| [${screen.name}](${baseUrl}#/pr/${number}/${screen.id}) | ${label} |\n`;
-              }
-              if (rows.length > 25) {
-                body += `\n_${rows.length - 25} more screens on the dashboard._\n`;
-              }
-            }
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner,
               repo,
@@ -204,6 +181,42 @@ jobs:
                 comment.user.type === 'Bot' &&
                 (comment.body || '').includes(marker)
             );
+            if (rows.length === 0) {
+              // No visual changes: stay quiet and drop a comment left by an earlier push.
+              if (existing) {
+                await github.rest.issues.deleteComment({
+                  owner,
+                  repo,
+                  comment_id: existing.id,
+                });
+              }
+              if (process.env.GITHUB_STEP_SUMMARY) {
+                fs.appendFileSync(
+                  process.env.GITHUB_STEP_SUMMARY,
+                  `## Visual diff\n\nNo visual changes detected (${summary.total} screens compared).\n`
+                );
+              }
+              return;
+            }
+            const parts = [];
+            if (summary.changed) parts.push(`${summary.changed} changed`);
+            if (summary.added) parts.push(`${summary.added} added`);
+            if (summary.removed) parts.push(`${summary.removed} removed`);
+            let body = `${marker}\n## Visual diff\n\n`;
+            body += `${parts.join(' · ')} of ${summary.total} screens — [open the dashboard](${dashboardUrl})\n\n`;
+            body += '| Screen | Change |\n| --- | --- |\n';
+            for (const screen of rows.slice(0, 25)) {
+              const label =
+                screen.status === 'changed'
+                  ? `${screen.changedPct.toFixed(2)}% changed`
+                  : screen.status === 'added'
+                    ? 'Added'
+                    : 'Removed';
+              body += `| [${screen.name}](${baseUrl}#/pr/${number}/${screen.id}) | ${label} |\n`;
+            }
+            if (rows.length > 25) {
+              body += `\n_${rows.length - 25} more screens on the dashboard._\n`;
+            }
             if (existing) {
               await github.rest.issues.updateComment({
                 owner,

@@ -28,7 +28,9 @@ reopened, closed), on pushes to `main`, and daily.
   because its title only wraps at narrower widths.
 - **publish**: pushes the result to the `gh-pages` branch under `pr/<number>/`,
   updates `prs.json`, and writes a sticky comment on the pull request linking to
-  `https://<owner>.github.io/<repo>/#/pr/<number>`.
+  `https://<owner>.github.io/<repo>/#/pr/<number>`. When no visual changes are
+  detected no comment is posted, and a sticky comment from an earlier push is
+  deleted; the dashboard entry is still published.
 - **cleanup**: on PR close, merged entries move to `archive/<number>/` and are marked
   `state: "merged"` with `mergedAt`; PRs closed without merging are removed.
 - **site**: on pushes to `main`, copies `site/` to the root of `gh-pages`.
