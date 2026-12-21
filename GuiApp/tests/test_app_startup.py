@@ -98,6 +98,15 @@ class TestGraphicsConfig:
         assert Config.getint("graphics", "multisamples") == 0
 
 
+class TestCyclicGcSettings:
+    """Cyclic-GC tuning applied once the app is built."""
+
+    def test_collection_thresholds_are_tuned(self, app):
+        import gc
+
+        assert gc.get_threshold() == (3000, 10, 10)
+
+
 class TestDefaultPaths:
     """Data paths must resolve to the project root regardless of cwd."""
 
