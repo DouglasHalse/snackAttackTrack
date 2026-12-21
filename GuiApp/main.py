@@ -232,6 +232,10 @@ class snackAttackTrackApp(App):  # pylint: disable=too-many-instance-attributes
         # Freeze the long-lived startup object graph so periodic cyclic-GC
         # scans stay short when screens allocate widgets later.
         gc.freeze()
+        # The default 700/10/10 thresholds let the young generations churn into
+        # a full collection mid-build or mid-animation (211-328 ms pauses on
+        # the Pi); 3000/10/10 keeps the largest collection around 40-50 ms.
+        gc.set_threshold(3000, 10, 10)
         return self.screenManager
 
     def _configure_brightness_backend(self):

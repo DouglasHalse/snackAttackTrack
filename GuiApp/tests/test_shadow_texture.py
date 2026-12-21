@@ -66,6 +66,43 @@ def test_alpha_byte_clamps_and_follows_sigmoid():
     )
 
 
+VALIDATION = [
+    # (width, height, blur_radius, border_radius): symmetric and corner states
+    ((345.0, 105.0), 15.0, (2, 2, 2, 2)),
+    ((300.0, 60.0), 8.0, (10, 10, 10, 10)),
+    ((400.0, 90.0), 15.0, (20, 20, 20, 20)),
+    ((120.0, 120.0), 1.0, (0, 0, 0, 0)),
+    ((250.5, 70.5), 12.0, (2, 18, 2, 18)),
+]
+
+
+def _reference_pixels(width, height, blur_radius, border_radius):
+    """Texel-by-texel reference through the public SDF helpers."""
+    field = shadowTexture._field(width, height, blur_radius, border_radius)
+    resolution = shadowTexture._RESOLUTION
+    pixels = bytearray()
+    for row in range(resolution):
+        for col in range(resolution):
+            alpha = _alpha_byte(
+                (col + 0.5) / resolution * width - field.half[0],
+                (row + 0.5) / resolution * height - field.half[1],
+                field.box[0],
+                field.box[1],
+                field.radius,
+                field.softness,
+            )
+            pixels += b"\xff\xff\xff" + bytes((alpha,))
+    return bytes(pixels)
+
+
+@pytest.mark.parametrize("geometry", VALIDATION)
+def test_build_pixels_is_texel_identical_to_reference(geometry):
+    (width, height), blur_radius, border_radius = geometry
+    assert shadowTexture._build_pixels(
+        width, height, blur_radius, border_radius
+    ) == _reference_pixels(width, height, blur_radius, border_radius)
+
+
 def test_geometry_and_texture_match_box_shadow(kivy_app):
     for style in APP_STYLES:
         pos = (40.0, 70.0)
