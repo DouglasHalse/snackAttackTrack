@@ -1,6 +1,19 @@
 {
   "prs": [
     {
+      "number": 412,
+      "title": "perf(app): :zap: Disable Kivy multisampling",
+      "branch": "perf/multisamples-0",
+      "baseSha": "2e3c2c1684eb707dfbea55d928b327a8dfaee564",
+      "headSha": "d9e15c7d1c3cb83a3bd6f48035c745e378e0f627",
+      "updated": "2026-12-21T16:51:29Z",
+      "state": "open",
+      "changed": 0,
+      "added": 0,
+      "removed": 0,
+      "total": 52
+    },
+    {
       "number": 411,
       "title": "chore(release): :bookmark: Release version 0.1.2",
       "branch": "chore/release-0.1.2",
@@ -113,5 +126,5 @@
       "mergedAt": "2026-12-19T10:48:05Z"
     }
   ],
-  "generated": "2026-12-20T16:51:00Z"
+  "generated": "2026-12-21T16:51:45Z"
 }
