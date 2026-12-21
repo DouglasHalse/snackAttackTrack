@@ -89,6 +89,15 @@ class TestKeyboardShortcuts:
         )
 
 
+class TestGraphicsConfig:
+    """Kivy graphics defaults applied before the window is created."""
+
+    def test_multisampling_is_disabled(self, main_module):
+        from kivy.config import Config
+
+        assert Config.getint("graphics", "multisamples") == 0
+
+
 class TestDefaultPaths:
     """Data paths must resolve to the project root regardless of cwd."""
 
