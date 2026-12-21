@@ -24,6 +24,10 @@ from kivy.config import Config
 _DEVICE_SETTINGS = DeviceSettings()
 _PANEL_PROFILE = _DEVICE_SETTINGS.panelProfile
 
+# Kivy's default 2x MSAA costs the Pi GPU a full-screen resolve on every flip
+# (6.3 -> 1.4 ms/frame, +26% frames rendered); Kivy's shapes antialias their
+# own edges, so turn it off.
+Config.set("graphics", "multisamples", 0)
 Config.set("input", "mouse", "mouse")
 # Disable the generic %(name)s probe — on Raspberry Pi this creates
 # probesysfs,provider=hidinput in config.ini which duplicates the
