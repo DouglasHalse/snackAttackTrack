@@ -4,9 +4,9 @@
       "number": 413,
       "title": "perf(app): :zap: Cut cold-visit shadow builds and cyclic-GC pauses",
       "branch": "perf/cold-visit-shadow-gc",
-      "baseSha": "2e3c2c1684eb707dfbea55d928b327a8dfaee564",
-      "headSha": "2f69d50701f26dfa56fa5c52ea3dcfe9411c9733",
-      "updated": "2026-12-21T17:27:53Z",
+      "baseSha": "298898bb0c38e641106171147c8820215ebb178a",
+      "headSha": "0eca43654682dc751df8147516d0a79df1c3fdbc",
+      "updated": "2026-12-21T20:57:06Z",
       "state": "open",
       "changed": 0,
       "added": 0,
@@ -140,5 +140,5 @@
       "mergedAt": "2026-12-19T10:48:05Z"
     }
   ],
-  "generated": "2026-12-21T20:48:01Z"
+  "generated": "2026-12-21T20:57:18Z"
 }
